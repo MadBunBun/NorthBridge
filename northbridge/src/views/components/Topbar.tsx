@@ -15,7 +15,7 @@ export const Topbar: React.FC<TopbarProps> = ({
   return (
     <header className="topbar">
       <div className="topbar-logo" onClick={() => navigateTo('home')}>
-        <span className="logo-icon">🌉</span>
+        <span className="logo-icon"></span>
         <span className="logo-text">NORTH<span className="accent-text">BRIDGE</span></span>
       </div>
       <nav className="topbar-nav">

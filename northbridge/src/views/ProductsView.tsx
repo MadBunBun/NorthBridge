@@ -1,5 +1,4 @@
 import React from 'react';
-import { useProductsViewModel } from '../viewmodels/useProductsViewModel';
 import type { Product } from '../models/ProductModel';
 
 interface ProductsViewProps {
@@ -7,91 +6,45 @@ interface ProductsViewProps {
 }
 
 export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) => {
-  const {
-    products,
-    searchQuery,
-    setSearchQuery,
-    selectedCategory,
-    setSelectedCategory,
-    categories
-  } = useProductsViewModel();
+  // TS/JS logic at the top
 
   return (
-    <div className="view-container products-view animate-fade-in">
-      <div className="view-header">
-        <h1 className="view-title">Hardware Catalog</h1>
-        <p className="view-subtitle">Explore premium hardware parts, search by specifications, and add components directly to your builder workspace.</p>
+    <div className="clean-view products-view">
+      {/* HTML in the middle */}
+      <div className="message-container">
+        <h1 className="page-title">this is the current page: Products</h1>
+        <p className="page-desc">Browse component inventories and select parts.</p>
       </div>
 
-      <div className="filter-controls">
-        <div className="search-box">
-          <span className="search-icon">🔍</span>
-          <input
-            type="text"
-            placeholder="Search processors, graphics cards, speed, capacity..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-          {searchQuery && (
-            <button className="clear-search" onClick={() => setSearchQuery('')}>✕</button>
-          )}
-        </div>
-
-        <div className="category-tabs">
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              className={`category-tab-btn ${selectedCategory === cat ? 'active' : ''}`}
-              onClick={() => setSelectedCategory(cat)}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="products-grid">
-        {products.length > 0 ? (
-          products.map((product) => (
-            <div key={product.id} className="product-card">
-              <div className="product-category-badge">{product.category}</div>
-              <h3 className="product-name">{product.name}</h3>
-              
-              <div className="product-specs-list">
-                {Object.entries(product.specs).map(([key, val]) => (
-                  <div key={key} className="spec-item">
-                    <span className="spec-label">{key}:</span>
-                    <span className="spec-value">{val}</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="product-footer">
-                <div className="product-price">${product.price.toFixed(2)}</div>
-                {onSelectProduct ? (
-                  <button
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      onSelectProduct(product.category, product);
-                      alert(`Added ${product.name} to builder slots.`);
-                    }}
-                  >
-                    Add to Build
-                  </button>
-                ) : (
-                  <div className="rating-badge">★ {product.rating}</div>
-                )}
-              </div>
-            </div>
-          ))
-        ) : (
-          <div className="no-results">
-            <span className="no-results-icon">📂</span>
-            <h3>No Products Found</h3>
-            <p>Try clearing your search filters or searching for something else.</p>
-          </div>
-        )}
-      </div>
+      {/* CSS at the bottom of return() */}
+      <style>{`
+        .clean-view {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          min-height: 50vh;
+          padding: 2rem;
+        }
+        .message-container {
+          background: #13151a;
+          border: 1px solid #2e323d;
+          border-radius: 12px;
+          padding: 3rem;
+          text-align: center;
+          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+          max-width: 500px;
+          width: 100%;
+        }
+        .page-title {
+          font-size: 1.8rem;
+          color: #c084fc;
+          margin-bottom: 1rem;
+        }
+        .page-desc {
+          color: #9ca3af;
+          font-size: 1rem;
+        }
+      `}</style>
     </div>
   );
 };

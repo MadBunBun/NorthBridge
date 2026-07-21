@@ -1,5 +1,4 @@
-import React, { useEffect } from 'react';
-import { useBuildsViewModel } from '../viewmodels/useBuildsViewModel';
+import React from 'react';
 import type { PageId } from '../models/NavigationModel';
 
 interface BuildsViewProps {
@@ -8,76 +7,45 @@ interface BuildsViewProps {
 }
 
 export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBuilderState }) => {
-  const { builds, deleteBuild, loadIntoBuilder, refresh } = useBuildsViewModel();
-
-  // Refresh builds list on mount to get recent additions
-  useEffect(() => {
-    refresh();
-  }, []);
+  // TS/JS logic at the top
 
   return (
-    <div className="view-container builds-view animate-fade-in">
-      <div className="view-header">
-        <h1 className="view-title">Saved Configurations</h1>
-        <p className="view-subtitle">Review, modify, or load your custom builds back into the builder workbench.</p>
+    <div className="clean-view builds-view">
+      {/* HTML in the middle */}
+      <div className="message-container">
+        <h1 className="page-title">this is the current page: Builds</h1>
+        <p className="page-desc">Load or delete your configurations in the saved workbench catalog.</p>
       </div>
 
-      {builds.length > 0 ? (
-        <div className="builds-grid">
-          {builds.map((build) => {
-            const partsCount = Object.values(build.parts).filter(p => p !== null).length;
-            
-            return (
-              <div key={build.id} className="build-card">
-                <div className="build-card-header">
-                  <h3 className="build-card-title">{build.name}</h3>
-                  <button className="delete-build-btn" onClick={() => deleteBuild(build.id)} title="Delete build">
-                    ✕
-                  </button>
-                </div>
-                
-                <div className="build-card-meta">
-                  <span>Saved on: {new Date(build.createdAt).toLocaleDateString()}</span>
-                  <span>Components selected: {partsCount} / 8</span>
-                </div>
-
-                <div className="build-parts-summary">
-                  {Object.entries(build.parts).map(([cat, product]) => (
-                    <div key={cat} className="mini-part-row">
-                      <span className="mini-part-cat">{cat}:</span>
-                      <span className="mini-part-name">{product ? product.name : 'Not selected'}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="build-card-footer">
-                  <div className="build-card-price">${build.totalPrice.toFixed(2)}</div>
-                  <button 
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => {
-                      loadIntoBuilder(build);
-                      onRefreshBuilderState();
-                      navigateTo('builder');
-                      alert(`Loaded "${build.name}" back into active builder workspace.`);
-                    }}
-                  >
-                    Load in Workbench
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="no-results">
-          <span className="no-results-icon">💾</span>
-          <h3>No Saved Builds</h3>
-          <p>You haven't saved any custom builds yet. Head to the Builder tab to compile your parts list.</p>
-          <button className="btn btn-primary mt-4" onClick={() => navigateTo('builder')}>
-            Go to Builder
-          </button>
-        </div>
-      )}
+      {/* CSS at the bottom of return() */}
+      <style>{`
+        .clean-view {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          min-height: 50vh;
+          padding: 2rem;
+        }
+        .message-container {
+          background: #13151a;
+          border: 1px solid #2e323d;
+          border-radius: 12px;
+          padding: 3rem;
+          text-align: center;
+          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+          max-width: 500px;
+          width: 100%;
+        }
+        .page-title {
+          font-size: 1.8rem;
+          color: #c084fc;
+          margin-bottom: 1rem;
+        }
+        .page-desc {
+          color: #9ca3af;
+          font-size: 1rem;
+        }
+      `}</style>
     </div>
   );
 };
