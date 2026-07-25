@@ -1,6 +1,6 @@
 import React from 'react';
 import type { PageId, NavigationItem } from '../../models/NavigationModel';
-
+import logo from '../../assets/logo.svg';
 interface TopbarProps {
   currentPage: PageId;
   navigateTo: (page: PageId) => void;
@@ -13,27 +13,168 @@ export const Topbar: React.FC<TopbarProps> = ({
   navigationItems,
 }) => {
   return (
-    <header className="topbar">
-      <div className="topbar-logo" onClick={() => navigateTo('home')}>
-        <span className="logo-icon"></span>
-        <span className="logo-text">NORTH<span className="accent-text">BRIDGE</span></span>
-      </div>
-      <nav className="topbar-nav">
-        {navigationItems.map((item) => (
-          <button
-            key={item.id}
-            className={`nav-item ${currentPage === item.id ? 'active' : ''}`}
-            onClick={() => navigateTo(item.id)}
-          >
-            <span className="nav-icon">{item.icon}</span>
-            <span className="nav-label">{item.label}</span>
-          </button>
-        ))}
-      </nav>
-      <div className="topbar-status">
-        <span className="status-indicator"></span>
-        <span className="status-text">System Active</span>
-      </div>
-    </header>
+    <>
+      <header className="topbar">
+        <div className="topbar-pill">
+          <div className="topbar-brand" onClick={() => navigateTo('home')}>
+            <span className="brand-icon">
+             <img src={logo} alt="Logo" className="logo" />
+            </span>
+            <div className="brand-text">
+              <span className="brand-title">NorthBridge</span>
+              <span className="brand-subtitle">Gilmore IT and Computer Peripheral Equipment Trading</span>
+            </div>
+          </div>
+
+          <nav className="topbar-nav">
+            {navigationItems.map((item) => (
+              <button
+                key={item.id}
+                className={`nav-item ${currentPage === item.id ? 'active' : ''}`}
+                onClick={() => navigateTo(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <button className="topbar-cta">Sign up</button>
+        </div>
+      </header>
+
+      <style>{`
+        .topbar {
+          position: sticky;
+          top: 0;
+          z-index: 1000;
+          width: 100%;
+          display: flex;
+          justify-content: center;
+          padding: 16px 24px 0;
+          box-sizing: border-box;
+        }
+
+        .topbar-pill {
+          width: 100%;
+          max-width: 1400px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 24px;
+          padding: 18px 16px 18px 28px;
+          border-radius: 999px;
+          background: rgba(10, 6, 20, 0.55);
+          backdrop-filter: blur(18px);
+          -webkit-backdrop-filter: blur(18px);
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+        }
+
+        .topbar-brand {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          cursor: pointer;
+          user-select: none;
+          flex-shrink: 0;
+        }
+
+        .brand-icon {
+          flex-shrink: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .brand-icon img {
+          height: 44px;
+          width: auto;
+        }
+
+        .brand-text {
+          display: flex;
+          flex-direction: column;
+          line-height: 1.3;
+        }
+
+        .brand-title {
+          font-size: 18px;
+          font-weight: 700;
+          color: #FFFFFF;
+        }
+
+        .brand-subtitle {
+          font-size: 12.5px;
+          font-weight: 400;
+          color: rgba(255, 255, 255, 0.55);
+          white-space: nowrap;
+        }
+
+        .topbar-nav {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          flex-wrap: wrap;
+        }
+
+        .nav-item {
+          background: transparent;
+          border: none;
+          color: rgba(255, 255, 255, 0.75);
+          padding: 11px 22px;
+          border-radius: 999px;
+          font-family: inherit;
+          font-size: 16px;
+          font-weight: 500;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: background 0.2s ease, color 0.2s ease;
+        }
+
+        .nav-item:hover {
+          color: #FFFFFF;
+          background: rgba(255, 255, 255, 0.06);
+        }
+
+        .nav-item.active {
+          color: #FFFFFF;
+          background: linear-gradient(135deg, #1200B7, #5E2B4F);
+          box-shadow: 0 0 20px rgba(18, 0, 183, 0.4);
+        }
+
+        .topbar-cta {
+          flex-shrink: 0;
+          background: linear-gradient(135deg, #1200B7, #5E2B4F);
+          color: #FFFFFF;
+          border: none;
+          padding: 14px 34px;
+          border-radius: 999px;
+          font-family: inherit;
+          font-size: 16px;
+          font-weight: 600;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: opacity 0.2s ease;
+        }
+
+        .topbar-cta:hover {
+          opacity: 0.88;
+        }
+
+        @media (max-width: 960px) {
+          .brand-subtitle {
+            display: none;
+          }
+          .topbar-pill {
+            flex-wrap: wrap;
+            border-radius: 24px;
+            justify-content: center;
+          }
+          .topbar-nav {
+            justify-content: center;
+          }
+        }
+      `}</style>
+    </>
   );
 };
