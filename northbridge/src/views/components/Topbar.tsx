@@ -56,7 +56,6 @@ export const Topbar: React.FC<TopbarProps> = ({
 
         .topbar-pill {
           width: 100%;
-          max-width: 1400px;
           display: flex;
           align-items: center;
           justify-content: space-between;

@@ -102,14 +102,21 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           position: relative;
           width: 100%;
           min-height: 100vh;
+          color: #FFFFFF;
+          box-sizing: border-box;
+          padding: 0 64px 96px;
+          /* background-image/size/position/repeat/attachment removed from here */
+        }
+
+        .home-views::before {
+          content: "";
+          position: fixed;
+          inset: 0;
+          z-index: -1;
           background-image: url(${bgImage});
           background-size: cover;
           background-position: center;
           background-repeat: no-repeat;
-          background-attachment: fixed;
-          color: #FFFFFF;
-          box-sizing: border-box;
-          padding: 0 64px 96px;
         }
 
         .hero {
@@ -117,7 +124,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           align-items: center;
           justify-content: space-between;
           gap: 56px;
-          padding: 96px 0 64px;
+          padding: 40px 0 64px;
         }
 
         .hero-copy {
@@ -204,7 +211,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           display: grid;
           grid-template-columns: repeat(3, 1fr);
           gap: 24px;
-          padding: 32px 0 80px;
+          padding: 0px 0 80px;
         }
 
         .feature-card {
@@ -236,7 +243,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
         }
 
         .how-it-works {
-          padding: 32px 0 64px;
+          padding: 0px 0 64px;
         }
 
         .section-title {

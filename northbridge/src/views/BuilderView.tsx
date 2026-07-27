@@ -343,18 +343,25 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           position: relative;
           width: 100%;
           min-height: 100vh;
+          color: #FFFFFF;
+          box-sizing: border-box;
+          padding: 0 64px 96px;
+          /* background-image/size/position/repeat/attachment removed from here */
+        }
+
+        .builder-view::before {
+          content: "";
+          position: fixed;
+          inset: 0;
+          z-index: -1;
           background-image: url(${bgImage});
           background-size: cover;
           background-position: center;
           background-repeat: no-repeat;
-          background-attachment: fixed;
-          color: #FFFFFF;
-          box-sizing: border-box;
-          padding: 0 64px 96px;
         }
 
         .page-head {
-          padding: 48px 0 32px;
+          padding: 30px 0 32px;
         }
 
         .page-title {
