@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { Product } from '../models/ProductModel';
 import { MOCK_PRODUCTS } from '../models/ProductModel';
 import bgImage from '../assets/main bg.png';
+import bookmarkIcon from '../assets/bookmark.svg';
 
 interface ProductsViewProps {
   onSelectProduct?: (category: string, product: Product) => void;
@@ -108,6 +109,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, onN
     closeModal();
   };
 
+  const handleBookmarkClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    // TODO: wire up actual bookmark/save logic here
+  };
+
   return (
     <div className="products-view">
       <section className="products-head">
@@ -166,9 +172,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, onN
                 <span className="product-meta">
                   {brand} - <span className="meta-category">{product.category}</span>
                 </span>
-                <span className="bookmark-icon" aria-hidden="true">
-                  ⌸
-                </span>
+                <button
+                  type="button"
+                  className="bookmark-btn"
+                  onClick={handleBookmarkClick}
+                  aria-label="Save product"
+                >
+                  <img src={bookmarkIcon} alt="" className="bookmark-svg" />
+                </button>
               </div>
 
               <h3 className="product-name">{modelName}</h3>
@@ -219,9 +230,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, onN
                   <p className="modal-price">{formatPrice(selectedProduct.price)}</p>
                   <p className="modal-subtitle">{primarySpecLine(selectedProduct)}</p>
                 </div>
-                <span className="bookmark-icon" aria-hidden="true">
-                  ⌸
-                </span>
+                <button
+                  type="button"
+                  className="bookmark-btn"
+                  onClick={handleBookmarkClick}
+                  aria-label="Save product"
+                >
+                  <img src={bookmarkIcon} alt="" className="bookmark-svg" />
+                </button>
               </div>
 
               <div className="modal-specs">
@@ -390,7 +406,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, onN
 
         .product-image {
           width: 100%;
-          aspect-ratio: 4 / 3;
+          aspect-ratio: 16 / 9;
           border-radius: 12px;
           background: #3A3A42;
           margin-bottom: 16px;
@@ -420,16 +436,27 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, onN
           color: #6FB8FF;
         }
 
-        .bookmark-icon {
-          width: 28px;
-          height: 28px;
+        .bookmark-btn {
+          width: 40px;
+          height: 40px;
           display: flex;
           align-items: center;
           justify-content: center;
           border-radius: 8px;
-          border: 1px solid rgba(255, 255, 255, 0.15);
+          border: none;
           background: transparent;
-          font-size: 13px;
+          cursor: pointer;
+          flex-shrink: 0;
+          transition: background 0.15s ease;
+        }
+
+        .bookmark-btn:hover {
+          background: rgba(255, 255, 255, 0.08);
+        }
+
+        .bookmark-svg {
+          width: 22px;
+          height: 22px;
         }
 
         .product-name {
@@ -442,7 +469,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, onN
           font-size: 12px;
           font-weight: 400;
           color: rgba(255, 255, 255, 0.4);
-          margin: 0 0 24px;
+          margin: 0 0 8px;
         }
 
         .product-footer {
@@ -450,10 +477,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, onN
           display: flex;
           align-items: baseline;
           justify-content: space-between;
+          border-top: none;
+          box-shadow: none;
         }
 
         .product-price {
-          font-size: 24px;
+          font-size: 18px;
           font-weight: 700;
         }
 
@@ -477,12 +506,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, onN
           align-items: center;
           justify-content: center;
           padding: 16px;
-          z-index: 50;
+          z-index: 9999;
         }
 
         .modal-card {
           width: 100%;
-          max-width: 440px;
+          max-width: 680px;
           max-height: 90vh;
           overflow-y: auto;
           background: #0B0714;
@@ -527,7 +556,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, onN
 
         .modal-image {
           width: 100%;
-          aspect-ratio: 4 / 3;
+          aspect-ratio: 16 / 11;
           border-radius: 14px;
           background: #3A3A42;
           margin-bottom: 20px;
@@ -545,10 +574,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, onN
           align-items: flex-start;
           justify-content: space-between;
           margin-bottom: 20px;
+          border-top: none;
         }
 
         .modal-price {
-          font-size: 24px;
+          font-size: 18px;
           font-weight: 700;
           margin: 0;
         }
