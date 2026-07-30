@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
+import type { Product as CatalogProduct } from '../models/ProductModel';
 import bgImage from '../assets/main bg.png'; // same background used on HomeView
 
 interface BuilderViewProps {
@@ -76,7 +77,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   const [useCase, setUseCase] = useState<(typeof USE_CASES)[number]>('Gaming');
   const [brandFilter, setBrandFilter] = useState('');
   const [slots, setSlots] = useState<Record<Category, SlotState>>(
-    Object.fromEntries(CATEGORIES.map((c) => [c, { chosen: null, alternatives: [], source: null }])) as Record<Category, SlotState>
+    Object.fromEntries(CATEGORIES.map((c) => [c, { chosen: null, alternatives: [], source: null }])) as unknown as Record<Category, SlotState>
   );
   const [openExplain, setOpenExplain] = useState<Record<string, boolean>>({});
   const [openAlts, setOpenAlts] = useState<Record<string, boolean>>({});
@@ -109,7 +110,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   };
 
   const handleClear = () => {
-    setSlots(Object.fromEntries(CATEGORIES.map((c) => [c, { chosen: null, alternatives: [], source: null }])) as Record<Category, SlotState>);
+    setSlots(Object.fromEntries(CATEGORIES.map((c) => [c, { chosen: null, alternatives: [], source: null }])) as unknown as Record<Category, SlotState>);
     setOpenAltExplain({});
     builderVM.clearBuild();
   };
@@ -123,7 +124,18 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
     if (!product) return;
     const ranked = rankPool(cat, product.price).filter((p) => p.id !== product.id);
     setSlots((prev) => ({ ...prev, [cat]: { chosen: product, alternatives: ranked.slice(0, 3), source: 'manual' } }));
-    builderVM.selectPart(cat, product);
+    builderVM.selectPart(cat, {
+      id: product.id,
+      name: product.name,
+      category: product.category,
+      price: product.price,
+      specs: {
+        ...(product.socket ? { Socket: product.socket } : {}),
+        ...(product.ramType ? { MemoryType: product.ramType } : {}),
+        ...(product.spec ? { Spec: product.spec } : {}),
+      },
+      rating: 0,
+    } satisfies CatalogProduct);
   };
 
   const handleUseAlternative = (cat: Category, index: number) => {

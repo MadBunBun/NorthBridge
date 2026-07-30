@@ -6,9 +6,6 @@ import bookmarkIcon from '../assets/bookmark.svg';
 
 interface ProductsViewProps {
   onSelectProduct?: (category: string, product: Product) => void;
-  // TEMPORARY: lets the parent wire this to whatever switches the app to
-  // the Profile page. Remove once the real topbar handles navigation.
-  onNavigateToProfile?: () => void;
 }
 
 const CATEGORIES: Array<Product['category'] | 'All'> = [
@@ -86,7 +83,7 @@ const getStockDisplay = (stockCount: number): { label: string; color: string } =
   };
 };
 
-export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, onNavigateToProfile }) => {
+export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) => {
   const [activeCategory, setActiveCategory] = useState<Product['category'] | 'All'>('All');
   const [query, setQuery] = useState('');
   const [sortAsc, setSortAsc] = useState(true);
