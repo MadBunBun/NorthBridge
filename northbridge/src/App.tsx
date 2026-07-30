@@ -1,22 +1,64 @@
+import { useEffect } from 'react';
 import './index.css';
 import { useNavigationViewModel } from './viewmodels/useNavigationViewModel';
 import { useBuilderViewModel } from './viewmodels/useBuilderViewModel';
+import { useAuthViewModel } from './viewmodels/useAuthViewModel';
 import { Topbar } from './views/components/Topbar';
 import { HomeView } from './views/HomeView';
 import { ProductsView } from './views/ProductsView';
 import { BuilderView } from './views/BuilderView';
 import { CalculatorView } from './views/CalculatorView';
 import { BuildsView } from './views/BuildsView';
+import { LoginView } from './views/LoginView';
+import { SignupView } from './views/SignupView';
+import { ForgotPasswordView } from './views/ForgotPasswordView';
+import { VerifyOtpView } from './views/VerifyOtpView';
+import { CompleteProfileView } from './views/CompleteProfileView';
+import { AdminDashboard } from './views/admin/AdminDashboard';
+import { AdminProducts } from './views/admin/AdminProducts';
+import { AdminBuilder } from './views/admin/AdminBuilder';
+import { AdminAnalytics } from './views/admin/AdminAnalytics';
+
+// Pages a logged-out user reaches specifically to become logged in. Once
+// isLoggedIn flips true while sitting on one of these, bounce onward -
+// this is what catches the Google OAuth redirect-back case, since that
+// flow leaves and re-enters the page with no submit handler to navigate
+// from. 'verify-otp' is deliberately excluded so the recovery flow's
+// reveal-password-fields-in-place step (which also produces a session)
+// isn't yanked away from under the user.
+const AUTH_ENTRY_PAGES = ['login', 'signup', 'forgot-password'] as const;
 
 function App() {
   const navigationVM = useNavigationViewModel();
-  
+  const authVM = useAuthViewModel();
+
   // We initialize the builder view model here so that both products and builder can share it
   // (e.g. adding a product from catalog directly updates the current build)
   const builderVM = useBuilderViewModel(() => {
     // Optional callback when build is saved
     // Could reload saved builds if needed
   });
+
+  useEffect(() => {
+    if (!authVM.isLoggedIn) return;
+    if (!(AUTH_ENTRY_PAGES as readonly string[]).includes(navigationVM.currentPage)) return;
+    // Wait for the profiles.role fetch to resolve before deciding where to
+    // land - otherwise an admin would briefly read as isAdmin=false and get
+    // sent to 'home' before role finishes loading, with no second chance to
+    // correct it (this effect only fires while sitting on an entry page).
+    if (authVM.roleLoading) return;
+
+    // Email/password signup already collects a name up front (see
+    // SignupView), so a missing first_name here means the session came
+    // from Google OAuth skipping our form entirely - send those users to
+    // fill it in (and optionally set a password) before landing on home.
+    const hasName = !!authVM.user?.user_metadata?.first_name;
+    if (!hasName) {
+      navigationVM.navigateTo('complete-profile');
+      return;
+    }
+    navigationVM.navigateTo(authVM.isAdmin ? 'admin-dashboard' : 'home');
+  }, [authVM.isLoggedIn, authVM.user, authVM.isAdmin, authVM.roleLoading]);
 
   const renderActiveView = () => {
     switch (navigationVM.currentPage) {
@@ -30,23 +72,59 @@ function App() {
         return <CalculatorView />;
       case 'builds':
         return (
-          <BuildsView 
-            navigateTo={navigationVM.navigateTo} 
-            onRefreshBuilderState={builderVM.clearBuild} 
+          <BuildsView
+            navigateTo={navigationVM.navigateTo}
+            onRefreshBuilderState={builderVM.clearBuild}
           />
         );
+      case 'login':
+        return <LoginView authVM={authVM} navigateTo={navigationVM.navigateTo} />;
+      case 'signup':
+        return <SignupView authVM={authVM} navigateTo={navigationVM.navigateTo} />;
+      case 'forgot-password':
+        return <ForgotPasswordView authVM={authVM} navigateTo={navigationVM.navigateTo} />;
+      case 'verify-otp':
+        return <VerifyOtpView authVM={authVM} navigateTo={navigationVM.navigateTo} />;
+      case 'complete-profile':
+        return <CompleteProfileView authVM={authVM} navigateTo={navigationVM.navigateTo} />;
+      case 'admin-dashboard':
+        return authVM.isAdmin
+          ? <AdminDashboard navigateTo={navigationVM.navigateTo} authVM={authVM} />
+          : <HomeView navigateTo={navigationVM.navigateTo} />;
+      case 'admin-products':
+        return authVM.isAdmin
+          ? <AdminProducts navigateTo={navigationVM.navigateTo} authVM={authVM} />
+          : <HomeView navigateTo={navigationVM.navigateTo} />;
+      case 'admin-builder':
+        return authVM.isAdmin
+          ? <AdminBuilder navigateTo={navigationVM.navigateTo} authVM={authVM} />
+          : <HomeView navigateTo={navigationVM.navigateTo} />;
+      case 'admin-analytics':
+        return authVM.isAdmin
+          ? <AdminAnalytics navigateTo={navigationVM.navigateTo} authVM={authVM} />
+          : <HomeView navigateTo={navigationVM.navigateTo} />;
       default:
         return <HomeView navigateTo={navigationVM.navigateTo} />;
     }
   };
 
+  // Only hide the Topbar when an admin page is actually being rendered, not
+  // just whenever currentPage happens to say 'admin-*' - the admin-* cases
+  // in renderActiveView() fall back to HomeView when isAdmin is false (e.g.
+  // right after logging out while sitting on an admin page), and the Topbar
+  // needs to reappear to match whatever's actually on screen.
+  const isAdminRoute = navigationVM.currentPage.startsWith('admin-') && authVM.isAdmin;
+
   return (
     <div className="app-container">
-      <Topbar
-        currentPage={navigationVM.currentPage}
-        navigateTo={navigationVM.navigateTo}
-        navigationItems={navigationVM.navigationItems}
-      />
+      {!isAdminRoute && (
+        <Topbar
+          currentPage={navigationVM.currentPage}
+          navigateTo={navigationVM.navigateTo}
+          navigationItems={navigationVM.navigationItems}
+          authVM={authVM}
+        />
+      )}
       <main className="main-content">
         {renderActiveView()}
       </main>

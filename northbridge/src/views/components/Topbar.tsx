@@ -1,17 +1,25 @@
 import React from 'react';
 import type { PageId, NavigationItem } from '../../models/NavigationModel';
+import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import logo from '../../assets/logo.svg';
 interface TopbarProps {
   currentPage: PageId;
   navigateTo: (page: PageId) => void;
   navigationItems: NavigationItem[];
+  authVM: ReturnType<typeof useAuthViewModel>;
 }
 
 export const Topbar: React.FC<TopbarProps> = ({
   currentPage,
   navigateTo,
   navigationItems,
+  authVM,
 }) => {
+  const firstName =
+    (authVM.user?.user_metadata?.first_name as string | undefined) ||
+    authVM.user?.email?.split('@')[0] ||
+    'Account';
+
   return (
     <>
       <header className="topbar">
@@ -38,7 +46,19 @@ export const Topbar: React.FC<TopbarProps> = ({
             ))}
           </nav>
 
-          <button className="topbar-cta">Sign up</button>
+          {authVM.isLoggedIn ? (
+            <div className="topbar-account">
+              {authVM.isAdmin && (
+                <button className="admin-link" onClick={() => navigateTo('admin-dashboard')}>Admin</button>
+              )}
+              <span className="account-name">{firstName}</span>
+              <button className="logout-btn" onClick={authVM.signOut}>Log out</button>
+            </div>
+          ) : currentPage === 'signup' ? (
+            <button className="topbar-cta" onClick={() => navigateTo('login')}>Log in</button>
+          ) : (
+            <button className="topbar-cta" onClick={() => navigateTo('signup')}>Sign up</button>
+          )}
         </div>
       </header>
 
@@ -158,6 +178,57 @@ export const Topbar: React.FC<TopbarProps> = ({
 
         .topbar-cta:hover {
           opacity: 0.88;
+        }
+
+        .topbar-account {
+          flex-shrink: 0;
+          display: flex;
+          align-items: center;
+          gap: 14px;
+        }
+
+        .account-name {
+          font-size: 14px;
+          font-weight: 600;
+          color: #FFFFFF;
+          white-space: nowrap;
+        }
+
+        .logout-btn {
+          background: transparent;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          color: rgba(255, 255, 255, 0.75);
+          padding: 10px 20px;
+          border-radius: 999px;
+          font-family: inherit;
+          font-size: 14px;
+          font-weight: 500;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: background 0.2s ease, color 0.2s ease;
+        }
+
+        .logout-btn:hover {
+          color: #FFFFFF;
+          background: rgba(255, 255, 255, 0.06);
+        }
+
+        .admin-link {
+          background: transparent;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          color: #6FB8FF;
+          padding: 10px 20px;
+          border-radius: 999px;
+          font-family: inherit;
+          font-size: 14px;
+          font-weight: 600;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: background 0.2s ease;
+        }
+
+        .admin-link:hover {
+          background: rgba(111, 184, 255, 0.12);
         }
 
         @media (max-width: 960px) {

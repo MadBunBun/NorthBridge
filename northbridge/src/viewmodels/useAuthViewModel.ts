@@ -1,0 +1,213 @@
+import { useEffect, useState } from 'react';
+import type { Session, User } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabaseClient';
+import type { AuthFlow } from '../models/AuthModel';
+
+// Supabase issues a short-lived access_token (JWT) + refresh_token pair on
+// login/signup/OTP-verify. supabase-js persists both to localStorage itself
+// and silently refreshes the access token before it expires - we never read
+// or parse that token directly. `session`/`user` below (sourced from
+// getSession() + onAuthStateChange) are the only access points this hook
+// exposes, and that's the full integration; there's no manual JWT handling.
+type UserRole = 'user' | 'admin';
+
+export function useAuthViewModel() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [role, setRole] = useState<UserRole | null>(null);
+  // Tracks which user id `role` was last resolved for, rather than a plain
+  // boolean set inside the fetch effect - a boolean set via setState *inside*
+  // an effect always lags one render behind the render that needs to read it
+  // (the effect runs after commit, so its setState only takes effect on the
+  // *next* render). Deriving roleLoading straight from user/roleResolvedFor
+  // during render instead means it's correct on the very first render where
+  // `user` appears, with no lag - which matters here because App.tsx's
+  // post-login redirect reads roleLoading on that exact first render to
+  // decide whether to wait before routing an admin to /admin-dashboard.
+  const [roleResolvedFor, setRoleResolvedFor] = useState<string | null>(null);
+  const roleLoading = !!user && roleResolvedFor !== user.id;
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [otpFlow, setOtpFlow] = useState<AuthFlow | null>(null);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setUser(data.session?.user ?? null);
+      setLoading(false);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession);
+      setUser(newSession?.user ?? null);
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  // The profiles table (see admin-roles SQL migration) is the real access
+  // control boundary - RLS only lets a user read their own row. This fetch
+  // is what turns that row into isAdmin for the UI to react to. maybeSingle()
+  // (not single()) so an account whose profile row hasn't been backfilled
+  // yet resolves to null instead of throwing - treated as role 'user'.
+  useEffect(() => {
+    if (!user) {
+      setRole(null);
+      setRoleResolvedFor(null);
+      return;
+    }
+    let cancelled = false;
+    supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          console.error('[useAuthViewModel] profiles role fetch failed:', error, 'for user id', user.id);
+        }
+        setRole((data?.role as UserRole | undefined) ?? 'user');
+        setRoleResolvedFor(user.id);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const clearAuthError = () => setAuthError(null);
+
+  const signUp = async (email: string, password: string, firstName: string, lastName: string) => {
+    setAuthError(null);
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { first_name: firstName, last_name: lastName } }
+    });
+    if (error) {
+      setAuthError(error.message);
+      return false;
+    }
+    setPendingEmail(email);
+    setOtpFlow('signup');
+    return true;
+  };
+
+  const logIn = async (email: string, password: string) => {
+    setAuthError(null);
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
+      setAuthError(error.message);
+      return false;
+    }
+    return true;
+  };
+
+  const signInWithGoogle = async () => {
+    setAuthError(null);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin }
+    });
+    if (error) setAuthError(error.message);
+  };
+
+  const requestPasswordReset = async (email: string) => {
+    setAuthError(null);
+    const { error } = await supabase.auth.resetPasswordForEmail(email);
+    if (error) {
+      setAuthError(error.message);
+      return false;
+    }
+    setPendingEmail(email);
+    setOtpFlow('recovery');
+    return true;
+  };
+
+  const verifyOtp = async (token: string) => {
+    if (!pendingEmail || !otpFlow) {
+      setAuthError('Your session expired. Please start over.');
+      return false;
+    }
+    setAuthError(null);
+    const { error } = await supabase.auth.verifyOtp({ email: pendingEmail, token, type: otpFlow });
+    if (error) {
+      setAuthError(error.message);
+      return false;
+    }
+    return true;
+  };
+
+  const resendOtp = async () => {
+    if (!pendingEmail || !otpFlow) return false;
+    setAuthError(null);
+    const { error } =
+      otpFlow === 'signup'
+        ? await supabase.auth.resend({ type: 'signup', email: pendingEmail })
+        : await supabase.auth.resetPasswordForEmail(pendingEmail);
+    if (error) {
+      setAuthError(error.message);
+      return false;
+    }
+    return true;
+  };
+
+  const updatePassword = async (newPassword: string) => {
+    setAuthError(null);
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      setAuthError(error.message);
+      return false;
+    }
+    setPendingEmail(null);
+    setOtpFlow(null);
+    return true;
+  };
+
+  // Used to finish setting up an account that skipped our signup form
+  // entirely (Google OAuth) - fills in the name fields our other flows
+  // collect up front, and optionally sets a password so the account can
+  // also log in with email/password later.
+  const completeProfile = async (firstName: string, lastName: string, password?: string) => {
+    setAuthError(null);
+    const { error } = await supabase.auth.updateUser({
+      data: { first_name: firstName, last_name: lastName },
+      ...(password ? { password } : {})
+    });
+    if (error) {
+      setAuthError(error.message);
+      return false;
+    }
+    return true;
+  };
+
+  const signOut = async () => {
+    await supabase.auth.signOut();
+  };
+
+  return {
+    session,
+    user,
+    isLoggedIn: !!session,
+    role,
+    isAdmin: role === 'admin',
+    roleLoading,
+    loading,
+    authError,
+    pendingEmail,
+    otpFlow,
+    clearAuthError,
+    signUp,
+    logIn,
+    signInWithGoogle,
+    requestPasswordReset,
+    verifyOtp,
+    resendOtp,
+    updatePassword,
+    completeProfile,
+    signOut
+  };
+}
