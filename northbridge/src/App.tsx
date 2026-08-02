@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import './index.css';
 import { useNavigationViewModel } from './viewmodels/useNavigationViewModel';
 import { useBuilderViewModel } from './viewmodels/useBuilderViewModel';
 import { useAuthViewModel } from './viewmodels/useAuthViewModel';
@@ -128,6 +127,78 @@ function App() {
       <main className="main-content">
         {renderActiveView()}
       </main>
+
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+        :root {
+          --bg-primary: #0a0b0d;
+          --text-primary: #f3f4f6;
+          --border: #2e323d;
+          --accent: #aa3bff;
+          --sans: 'Outfit', system-ui, -apple-system, sans-serif;
+        }
+
+        * {
+          box-sizing: border-box;
+          margin: 0;
+          padding: 0;
+        }
+
+        html, body, #root {
+          margin: 0;
+          padding: 0;
+          width: 100%;
+          height: 100%;
+        }
+
+        body {
+          background-color: var(--bg-primary);
+          color: var(--text-primary);
+          font-family: var(--sans);
+          min-height: 100vh;
+          -webkit-font-smoothing: antialiased;
+          overflow-x: hidden;
+        }
+
+        ::-webkit-scrollbar {
+          width: 8px;
+          height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+          background: var(--bg-primary);
+        }
+        ::-webkit-scrollbar-thumb {
+          background: var(--border);
+          border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+          background: var(--accent);
+        }
+
+        #root {
+          display: flex;
+          flex-direction: column;
+          min-height: 100vh;
+        }
+
+        h1, h2, h3, h4, h5, h6 {
+          font-weight: 600;
+          letter-spacing: -0.02em;
+          color: var(--text-primary);
+        }
+
+        .app-container {
+          display: flex;
+          flex-direction: column;
+          min-height: 100vh;
+        }
+
+        .main-content {
+          flex: 1;
+          width: 100%;
+        }
+      `}</style>
     </div>
   );
 }
