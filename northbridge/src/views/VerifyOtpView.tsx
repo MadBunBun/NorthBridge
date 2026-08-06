@@ -3,7 +3,10 @@ import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { PageId } from '../models/NavigationModel';
 import { authViewStyles } from './components/AuthShared';
 import { OtpInput } from './components/OtpInput';
+import { PasswordInput } from './components/PasswordInput';
+import { RequirementChecklist } from './components/RequirementChecklist';
 import { OTP_LENGTH } from '../models/AuthModel';
+import { isValidPassword, PASSWORD_REQUIREMENTS } from '../lib/authValidation';
 
 interface VerifyOtpViewProps {
   authVM: ReturnType<typeof useAuthViewModel>;
@@ -78,8 +81,8 @@ export const VerifyOtpView: React.FC<VerifyOtpViewProps> = ({ authVM, navigateTo
     e.preventDefault();
     setPasswordError(null);
 
-    if (newPassword.length < 8) {
-      setPasswordError('Password should be at least 8 characters.');
+    if (!isValidPassword(newPassword)) {
+      setPasswordError('Password does not meet all requirements below.');
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -101,21 +104,18 @@ export const VerifyOtpView: React.FC<VerifyOtpViewProps> = ({ authVM, navigateTo
           <p className="auth-subtitle">Your code was verified. Choose a new password below.</p>
 
           <label className="auth-label" htmlFor="new-password">New Password</label>
-          <input
+          <PasswordInput
             id="new-password"
-            type="password"
-            className="auth-input"
             placeholder="password should be at least 8 characters"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             required
           />
+          <RequirementChecklist value={newPassword} requirements={PASSWORD_REQUIREMENTS} />
 
           <label className="auth-label" htmlFor="confirm-new-password">Confirm Password</label>
-          <input
+          <PasswordInput
             id="confirm-new-password"
-            type="password"
-            className="auth-input"
             value={confirmNewPassword}
             onChange={(e) => setConfirmNewPassword(e.target.value)}
             required
@@ -125,7 +125,7 @@ export const VerifyOtpView: React.FC<VerifyOtpViewProps> = ({ authVM, navigateTo
             <p className="auth-error">{passwordError ?? authVM.authError}</p>
           )}
 
-          <button type="submit" className="auth-submit" disabled={submitting}>
+          <button type="submit" className="auth-submit" disabled={submitting || !isValidPassword(newPassword)}>
             {submitting ? 'Changing password...' : 'Change Password'}
           </button>
         </form>

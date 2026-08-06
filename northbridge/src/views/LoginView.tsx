@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { PageId } from '../models/NavigationModel';
 import { GoogleIcon, authViewStyles } from './components/AuthShared';
+import { PasswordInput } from './components/PasswordInput';
 import { isValidEmail } from '../lib/authValidation';
 
 interface LoginViewProps {
@@ -32,7 +33,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ authVM, navigateTo }) => {
   };
 
   return (
-    <div className="auth-view">
+    <div className="auth-view login-view">
       <form className="auth-card" onSubmit={handleSubmit}>
         <h1 className="auth-title">Welcome back!</h1>
         <p className="auth-subtitle">use your NorthBridge account for personalize experience!</p>
@@ -49,10 +50,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ authVM, navigateTo }) => {
         />
 
         <label className="auth-label" htmlFor="login-password">Password</label>
-        <input
+        <PasswordInput
           id="login-password"
-          type="password"
-          className="auth-input"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required

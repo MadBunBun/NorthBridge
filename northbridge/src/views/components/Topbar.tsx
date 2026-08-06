@@ -48,10 +48,10 @@ export const Topbar: React.FC<TopbarProps> = ({
 
           {authVM.isLoggedIn ? (
             <div className="topbar-account">
+              <span className="account-name">{firstName}</span>
               {authVM.isAdmin && (
                 <button className="admin-link" onClick={() => navigateTo('admin-dashboard')}>Admin</button>
               )}
-              <span className="account-name">{firstName}</span>
               <button className="logout-btn" onClick={authVM.signOut}>Log out</button>
             </div>
           ) : currentPage === 'signup' ? (

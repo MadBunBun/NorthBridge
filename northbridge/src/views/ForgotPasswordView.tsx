@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { PageId } from '../models/NavigationModel';
 import { authViewStyles } from './components/AuthShared';
-import { isValidEmail } from '../lib/authValidation';
+import { RequirementChecklist } from './components/RequirementChecklist';
+import { isValidEmail, EMAIL_REQUIREMENTS } from '../lib/authValidation';
 
 interface ForgotPasswordViewProps {
   authVM: ReturnType<typeof useAuthViewModel>;
@@ -46,6 +47,7 @@ export const ForgotPasswordView: React.FC<ForgotPasswordViewProps> = ({ authVM, 
           onChange={(e) => setEmail(e.target.value)}
           required
         />
+        <RequirementChecklist value={email} requirements={EMAIL_REQUIREMENTS} />
 
         {(validationError || authVM.authError) && (
           <p className="auth-error">{validationError ?? authVM.authError}</p>

@@ -88,6 +88,71 @@ export const authViewStyles = `
     color: rgba(255, 255, 255, 0.35);
   }
 
+  .password-field {
+    position: relative;
+  }
+
+  .password-field .auth-input {
+    padding-right: 48px;
+  }
+
+  .password-toggle-btn {
+    position: absolute;
+    top: 0;
+    bottom: 18px;
+    right: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    background: none;
+    border: none;
+    color: rgba(255, 255, 255, 0.45);
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .password-toggle-btn:hover {
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .login-view .password-toggle-btn {
+    color: #000000;
+  }
+
+  .login-view .password-toggle-btn:hover {
+    color: #000000;
+    opacity: 0.7;
+  }
+
+  .requirement-list {
+    list-style: none;
+    margin: -10px 0 18px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .requirement-list li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.45);
+    transition: color 0.15s ease;
+  }
+
+  .requirement-list li.requirement-met {
+    color: #4ADE80;
+  }
+
+  .requirement-icon {
+    width: 14px;
+    text-align: center;
+    font-size: 11px;
+  }
+
   .auth-row {
     display: flex;
     gap: 16px;

@@ -2,7 +2,16 @@ import React, { useState } from 'react';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { PageId } from '../models/NavigationModel';
 import { GoogleIcon, authViewStyles } from './components/AuthShared';
-import { isValidEmail, sanitizeName, MAX_NAME_LENGTH } from '../lib/authValidation';
+import { PasswordInput } from './components/PasswordInput';
+import { RequirementChecklist } from './components/RequirementChecklist';
+import {
+  isValidEmail,
+  isValidPassword,
+  sanitizeName,
+  MAX_NAME_LENGTH,
+  PASSWORD_REQUIREMENTS,
+  EMAIL_REQUIREMENTS
+} from '../lib/authValidation';
 
 interface SignupViewProps {
   authVM: ReturnType<typeof useAuthViewModel>;
@@ -35,8 +44,8 @@ export const SignupView: React.FC<SignupViewProps> = ({ authVM, navigateTo }) =>
       setValidationError('Please enter your first and last name.');
       return;
     }
-    if (password.length < 8) {
-      setValidationError('Password should be at least 8 characters.');
+    if (!isValidPassword(password)) {
+      setValidationError('Password does not meet all requirements below.');
       return;
     }
     if (password !== confirmPassword) {
@@ -99,23 +108,21 @@ export const SignupView: React.FC<SignupViewProps> = ({ authVM, navigateTo }) =>
           onChange={(e) => setEmail(e.target.value)}
           required
         />
+        <RequirementChecklist value={email} requirements={EMAIL_REQUIREMENTS} />
 
         <label className="auth-label" htmlFor="signup-password">Password</label>
-        <input
+        <PasswordInput
           id="signup-password"
-          type="password"
-          className="auth-input"
           placeholder="password should be at least 8 characters"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
         />
+        <RequirementChecklist value={password} requirements={PASSWORD_REQUIREMENTS} />
 
         <label className="auth-label" htmlFor="signup-confirm-password">Confirm Password</label>
-        <input
+        <PasswordInput
           id="signup-confirm-password"
-          type="password"
-          className="auth-input"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
           required
@@ -135,7 +142,11 @@ export const SignupView: React.FC<SignupViewProps> = ({ authVM, navigateTo }) =>
           <p className="auth-error">{validationError ?? authVM.authError}</p>
         )}
 
-        <button type="submit" className="auth-submit" disabled={submitting || !agreed}>
+        <button
+          type="submit"
+          className="auth-submit"
+          disabled={submitting || !agreed || !isValidEmail(email) || !isValidPassword(password)}
+        >
           {submitting ? 'Sending code...' : 'Verify Email'}
         </button>
 

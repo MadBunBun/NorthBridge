@@ -1,7 +1,18 @@
 import { useEffect, useState } from 'react';
-import type { Session, User } from '@supabase/supabase-js';
+import type { Session, User, AuthError } from '@supabase/supabase-js';
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabaseClient';
 import type { AuthFlow } from '../models/AuthModel';
+
+// auth-js builds AuthRetryableFetchError's message from JSON.stringify() of
+// the raw (unparsed) fetch Response for any 5xx - a Response has no
+// enumerable own properties, so that message is always the literal string
+// "{}", regardless of what the server actually said. Surface something a
+// user can read instead of that placeholder.
+const getAuthErrorMessage = (error: AuthError): string =>
+  isAuthRetryableFetchError(error)
+    ? 'Something went wrong on our end. Please try again in a moment.'
+    : error.message;
 
 // Supabase issues a short-lived access_token (JWT) + refresh_token pair on
 // login/signup/OTP-verify. supabase-js persists both to localStorage itself
@@ -88,7 +99,7 @@ export function useAuthViewModel() {
       options: { data: { first_name: firstName, last_name: lastName } }
     });
     if (error) {
-      setAuthError(error.message);
+      setAuthError(getAuthErrorMessage(error));
       return false;
     }
     setPendingEmail(email);
@@ -100,7 +111,7 @@ export function useAuthViewModel() {
     setAuthError(null);
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
-      setAuthError(error.message);
+      setAuthError(getAuthErrorMessage(error));
       return false;
     }
     return true;
@@ -112,14 +123,14 @@ export function useAuthViewModel() {
       provider: 'google',
       options: { redirectTo: window.location.origin }
     });
-    if (error) setAuthError(error.message);
+    if (error) setAuthError(getAuthErrorMessage(error));
   };
 
   const requestPasswordReset = async (email: string) => {
     setAuthError(null);
     const { error } = await supabase.auth.resetPasswordForEmail(email);
     if (error) {
-      setAuthError(error.message);
+      setAuthError(getAuthErrorMessage(error));
       return false;
     }
     setPendingEmail(email);
@@ -135,7 +146,7 @@ export function useAuthViewModel() {
     setAuthError(null);
     const { error } = await supabase.auth.verifyOtp({ email: pendingEmail, token, type: otpFlow });
     if (error) {
-      setAuthError(error.message);
+      setAuthError(getAuthErrorMessage(error));
       return false;
     }
     return true;
@@ -149,7 +160,7 @@ export function useAuthViewModel() {
         ? await supabase.auth.resend({ type: 'signup', email: pendingEmail })
         : await supabase.auth.resetPasswordForEmail(pendingEmail);
     if (error) {
-      setAuthError(error.message);
+      setAuthError(getAuthErrorMessage(error));
       return false;
     }
     return true;
@@ -159,7 +170,7 @@ export function useAuthViewModel() {
     setAuthError(null);
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) {
-      setAuthError(error.message);
+      setAuthError(getAuthErrorMessage(error));
       return false;
     }
     setPendingEmail(null);
@@ -178,7 +189,7 @@ export function useAuthViewModel() {
       ...(password ? { password } : {})
     });
     if (error) {
-      setAuthError(error.message);
+      setAuthError(getAuthErrorMessage(error));
       return false;
     }
     return true;
