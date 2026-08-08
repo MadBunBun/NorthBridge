@@ -136,7 +136,7 @@ export const VerifyOtpView: React.FC<VerifyOtpViewProps> = ({ authVM, navigateTo
 
   return (
     <div className="auth-view">
-      <form className="auth-card" onSubmit={handleVerify}>
+      <form className="auth-card auth-card--otp" onSubmit={handleVerify}>
         <h1 className="auth-title">Verify Email</h1>
         <p className="auth-subtitle">
           We have sent the OTP Verification code to your email address. Check your email and enter the code below
@@ -163,6 +163,10 @@ export const VerifyOtpView: React.FC<VerifyOtpViewProps> = ({ authVM, navigateTo
 
       <style>{authViewStyles}</style>
       <style>{`
+        .auth-card--otp {
+          max-width: 600px;
+        }
+
         .otp-input-wrapper {
           margin: 8px 0 20px;
         }
