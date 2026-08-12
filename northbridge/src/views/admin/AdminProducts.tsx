@@ -1,23 +1,1243 @@
-import React from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import type { PageId } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { AdminLayout } from './AdminShared';
+import bgImage from '../../assets/main bg.png';
 
 interface AdminProductsProps {
   navigateTo: (page: PageId) => void;
   authVM: ReturnType<typeof useAuthViewModel>;
 }
 
+interface ProductSpec {
+  label: string;
+  value: string;
+}
+
+interface Product {
+  id: string;
+  code: string;
+  name: string;
+  category: string;
+  brand: string;
+  price: number;
+  stock: number;
+  warranty: string;
+  features?: string[];
+  imageUrl?: string;
+  specs: ProductSpec[];
+}
+
+const PART_CATEGORIES = ['CPU', 'Motherboard', 'GPU', 'RAM', 'Storage', 'PSU', 'Case', 'Cooler', 'Other'];
+
+// Flexible warranty: a number paired with a unit, or a fixed option like
+// "No Warranty" / "Lifetime" that doesn't need a number.
+const WARRANTY_UNITS = ['No Warranty', 'Days', 'Months', 'Years', 'Lifetime'];
+
+// Which spec fields matter to a buyer, per part category. Drives the dynamic
+// fields in the add/edit modal and the spec rows shown on the user-facing side.
+// Users can also add extra specs beyond this list from the modal (and "Other"
+// has no preset fields at all — it's fully manual).
+const CATEGORY_SPEC_FIELDS: Record<string, string[]> = {
+  CPU: ['Socket', 'Cores', 'Threads', 'Base Clock', 'Boost Clock', 'Cache', 'TDP', 'Integrated Graphics', 'Architecture'],
+  Motherboard: [
+    'Socket',
+    'Chipset',
+    'Form Factor',
+    'Memory Type',
+    'Memory Slots',
+    'Max Memory',
+    'PCIe Slots',
+    'M.2 Slots',
+    'SATA Ports',
+    'Wi-Fi / Bluetooth',
+  ],
+  GPU: [
+    'VRAM',
+    'Memory Type',
+    'Length',
+    'Power Connector',
+    'Core Clock',
+    'Boost Clock',
+    'CUDA / Stream Cores',
+    'Outputs',
+    'TDP',
+    'Recommended PSU',
+  ],
+  RAM: ['Capacity', 'Speed', 'Memory Type', 'Modules', 'CAS Latency', 'Voltage', 'RGB'],
+  Storage: ['Capacity', 'Type', 'Interface', 'Form Factor', 'Read Speed', 'Write Speed', 'Endurance (TBW)'],
+  PSU: ['Wattage', 'Efficiency Rating', 'Modular', 'Form Factor', 'Protections', 'Fan Size'],
+  Case: [
+    'Type',
+    'Color',
+    'Side Panel',
+    'Fan Support',
+    'Motherboard Support',
+    'Included Fans',
+    'Radiator Support',
+    'Front I/O',
+  ],
+  Cooler: ['Type', 'Size', 'Socket Support', 'Fan Speed', 'RGB', 'Noise Level', 'TDP Rating'],
+  Other: [],
+};
+
+type SortOption = 'newest' | 'name-asc' | 'name-desc' | 'price-asc' | 'price-desc' | 'stock-asc' | 'stock-desc';
+
+const SORT_LABELS: Record<SortOption, string> = {
+  newest: 'Newest',
+  'name-asc': 'Name (A–Z)',
+  'name-desc': 'Name (Z–A)',
+  'price-asc': 'Price (Low to High)',
+  'price-desc': 'Price (High to Low)',
+  'stock-asc': 'Stock (Low to High)',
+  'stock-desc': 'Stock (High to Low)',
+};
+
+const formatPrice = (value: number): string => `₱${value.toLocaleString('en-PH')}`;
+
+interface CustomSpecRow {
+  id: string;
+  label: string;
+  value: string;
+}
+
+interface CustomFeatureRow {
+  id: string;
+  value: string;
+}
+
+const emptyForm = {
+  name: '',
+  category: '',
+  brand: '',
+  price: '',
+  stock: '',
+  warrantyValue: '',
+  warrantyUnit: '',
+  imageUrl: null as string | null,
+};
+
+// "6 Months" / "2 Years" / "No Warranty" / "Lifetime" -> { value, unit }
+const parseWarranty = (warranty: string): { value: string; unit: string } => {
+  if (!warranty) return { value: '', unit: '' };
+  if (warranty === 'No Warranty' || warranty === 'Lifetime') return { value: '', unit: warranty };
+  const match = warranty.match(/^(\d+)\s*(day|days|month|months|year|years)$/i);
+  if (match) {
+    const rawUnit = match[2].toLowerCase();
+    const unit = rawUnit.startsWith('day') ? 'Days' : rawUnit.startsWith('month') ? 'Months' : 'Years';
+    return { value: match[1], unit };
+  }
+  return { value: '', unit: '' };
+};
+
+// { value, unit } -> "6 Months" / "No Warranty" / "Lifetime"
+const composeWarranty = (value: string, unit: string): string => {
+  if (unit === 'No Warranty' || unit === 'Lifetime') return unit;
+  if (unit && value.trim() !== '') return `${value.trim()} ${unit}`;
+  return '';
+};
+
+let customSpecIdCounter = 1;
+const nextCustomSpecId = () => `custom-spec-${customSpecIdCounter++}`;
+
+let customFeatureIdCounter = 1;
+const nextCustomFeatureId = () => `custom-feature-${customFeatureIdCounter++}`;
+
+// Image upload constraints for product photos.
+const MAX_IMAGE_SIZE_BYTES = 25 * 1024 * 1024;
+
 export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM }) => {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  const [showModal, setShowModal] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState(emptyForm);
+  const [specValues, setSpecValues] = useState<Record<string, string>>({});
+  const [customSpecs, setCustomSpecs] = useState<CustomSpecRow[]>([]);
+  const [customFeatures, setCustomFeatures] = useState<CustomFeatureRow[]>([]);
+  const [imageError, setImageError] = useState<string | null>(null);
+
+  const codeCounter = useRef(1);
+
+  const todayLabel = useMemo(
+    () => new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+    []
+  );
+
+  const filteredProducts = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    const filtered = products.filter((p) => {
+      if (term === '') return true;
+      return (
+        p.name.toLowerCase().includes(term) ||
+        p.category.toLowerCase().includes(term) ||
+        p.brand.toLowerCase().includes(term) ||
+        p.code.toLowerCase().includes(term)
+      );
+    });
+
+    const sorted = [...filtered];
+    switch (sortBy) {
+      case 'name-asc':
+        sorted.sort((a, b) => a.name.localeCompare(b.name));
+        break;
+      case 'name-desc':
+        sorted.sort((a, b) => b.name.localeCompare(a.name));
+        break;
+      case 'price-asc':
+        sorted.sort((a, b) => a.price - b.price);
+        break;
+      case 'price-desc':
+        sorted.sort((a, b) => b.price - a.price);
+        break;
+      case 'stock-asc':
+        sorted.sort((a, b) => a.stock - b.stock);
+        break;
+      case 'stock-desc':
+        sorted.sort((a, b) => b.stock - a.stock);
+        break;
+      case 'newest':
+      default:
+        sorted.reverse();
+        break;
+    }
+    return sorted;
+  }, [products, query, sortBy]);
+
+  const specFieldsForCategory = form.category ? CATEGORY_SPEC_FIELDS[form.category] ?? [] : [];
+
+  const resetForm = () => {
+    setForm(emptyForm);
+    setSpecValues({});
+    setCustomSpecs([]);
+    setCustomFeatures([]);
+    setImageError(null);
+    setEditingId(null);
+  };
+
+  const openAddModal = () => {
+    resetForm();
+    setShowModal(true);
+  };
+
+  const openEditModal = (product: Product) => {
+    setEditingId(product.id);
+    const { value: warrantyValue, unit: warrantyUnit } = parseWarranty(product.warranty);
+    setForm({
+      name: product.name,
+      category: product.category,
+      brand: product.brand,
+      price: String(product.price),
+      stock: String(product.stock),
+      warrantyValue,
+      warrantyUnit,
+      imageUrl: product.imageUrl ?? null,
+    });
+
+    // Split saved specs into ones that match the category's preset fields
+    // (go back into specValues) vs everything else (go back into the
+    // free-form custom spec rows).
+    const presetFields = new Set(CATEGORY_SPEC_FIELDS[product.category] ?? []);
+    const specMap: Record<string, string> = {};
+    const customRows: CustomSpecRow[] = [];
+    product.specs.forEach((s) => {
+      if (presetFields.has(s.label)) {
+        specMap[s.label] = s.value;
+      } else {
+        customRows.push({ id: nextCustomSpecId(), label: s.label, value: s.value });
+      }
+    });
+    setSpecValues(specMap);
+    setCustomSpecs(customRows);
+
+    setCustomFeatures(
+      (product.features ?? []).map((value) => ({ id: nextCustomFeatureId(), value }))
+    );
+    setImageError(null);
+    setShowModal(true);
+  };
+
+  const closeModal = () => {
+    setShowModal(false);
+    resetForm();
+  };
+
+  const handleCategoryChange = (category: string) => {
+    setForm((prev) => ({ ...prev, category }));
+    setSpecValues({});
+    setCustomSpecs([]);
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setImageError(null);
+
+    if (file.size > MAX_IMAGE_SIZE_BYTES) {
+      setImageError('Image must be 25MB or smaller.');
+      e.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setForm((prev) => ({ ...prev, imageUrl: reader.result as string }));
+    };
+    reader.onerror = () => setImageError('Could not read this image file.');
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const addCustomSpecRow = () => {
+    setCustomSpecs((prev) => [...prev, { id: nextCustomSpecId(), label: '', value: '' }]);
+  };
+
+  const updateCustomSpecRow = (id: string, field: 'label' | 'value', value: string) => {
+    setCustomSpecs((prev) => prev.map((row) => (row.id === id ? { ...row, [field]: value } : row)));
+  };
+
+  const removeCustomSpecRow = (id: string) => {
+    setCustomSpecs((prev) => prev.filter((row) => row.id !== id));
+  };
+
+  const addCustomFeatureRow = () => {
+    setCustomFeatures((prev) => [...prev, { id: nextCustomFeatureId(), value: '' }]);
+  };
+
+  const updateCustomFeatureRow = (id: string, value: string) => {
+    setCustomFeatures((prev) => prev.map((row) => (row.id === id ? { ...row, value } : row)));
+  };
+
+  const removeCustomFeatureRow = (id: string) => {
+    setCustomFeatures((prev) => prev.filter((row) => row.id !== id));
+  };
+
+  const canSubmit = form.name.trim() !== '' && form.category !== '' && form.brand.trim() !== '';
+
+  const handleSubmit = () => {
+    if (!canSubmit) return;
+
+    const presetSpecs: ProductSpec[] = specFieldsForCategory
+      .map((label) => ({ label, value: (specValues[label] ?? '').trim() }))
+      .filter((s) => s.value !== '');
+
+    const customSpecsClean: ProductSpec[] = customSpecs
+      .map((row) => ({ label: row.label.trim(), value: row.value.trim() }))
+      .filter((s) => s.label !== '' && s.value !== '');
+
+    const specs = [...presetSpecs, ...customSpecsClean];
+    const warranty = composeWarranty(form.warrantyValue, form.warrantyUnit);
+
+    const featuresClean = customFeatures
+      .map((row) => row.value.trim())
+      .filter((v) => v !== '');
+    const features = featuresClean.length > 0 ? featuresClean : undefined;
+
+    if (editingId) {
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === editingId
+            ? {
+                ...p,
+                name: form.name.trim(),
+                category: form.category,
+                brand: form.brand.trim(),
+                price: Number(form.price) || 0,
+                stock: Number(form.stock) || 0,
+                warranty,
+                features,
+                imageUrl: form.imageUrl ?? undefined,
+                specs,
+              }
+            : p
+        )
+      );
+    } else {
+      const code = String(codeCounter.current).padStart(3, '0');
+      codeCounter.current += 1;
+      const newProduct: Product = {
+        id: `product-${Date.now()}`,
+        code,
+        name: form.name.trim(),
+        category: form.category,
+        brand: form.brand.trim(),
+        price: Number(form.price) || 0,
+        stock: Number(form.stock) || 0,
+        warranty,
+        features,
+        imageUrl: form.imageUrl ?? undefined,
+        specs,
+      };
+      setProducts((prev) => [...prev, newProduct]);
+    }
+
+    closeModal();
+  };
+
+  const handleDelete = (id: string) => {
+    if (!window.confirm('Delete this product? This cannot be undone.')) return;
+    setProducts((prev) => prev.filter((p) => p.id !== id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  };
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setSelectedIds((prev) =>
+      prev.size === filteredProducts.length ? new Set() : new Set(filteredProducts.map((p) => p.id))
+    );
+  };
+
+  const showsNumberField = form.warrantyUnit !== '' && form.warrantyUnit !== 'No Warranty' && form.warrantyUnit !== 'Lifetime';
+
   return (
     <AdminLayout
       title="Products"
-      subtitle="Add, edit, and remove items in the product catalog."
+      subtitle={todayLabel}
       currentPage="admin-products"
       navigateTo={navigateTo}
       authVM={authVM}
     >
-      <div className="admin-placeholder">Product management tools will live here.</div>
+      <div className="admin-products">
+        <div className="toolbar-row">
+          <div className="search-field">
+            <input
+              type="text"
+              placeholder="Search by builder, part, or name..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+
+          <div className="sort-field">
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)}>
+              {(Object.keys(SORT_LABELS) as SortOption[]).map((key) => (
+                <option key={key} value={key}>
+                  Sort by {SORT_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button type="button" className="btn-import">
+            <UploadIcon />
+            Import Product File
+          </button>
+
+          <button type="button" className="btn-add" onClick={openAddModal}>
+            + Add Products
+          </button>
+        </div>
+
+        <div className="products-table">
+          <div className="products-table-head">
+            <span className="col-check">
+              <input
+                type="checkbox"
+                checked={filteredProducts.length > 0 && selectedIds.size === filteredProducts.length}
+                onChange={toggleSelectAll}
+                aria-label="Select all products"
+              />
+            </span>
+            <span className="col-code">CODE</span>
+            <span className="col-name">NAME</span>
+            <span className="col-category">CATEGORY</span>
+            <span className="col-brand">BRAND</span>
+            <span className="col-price">PRICE</span>
+            <span className="col-stock">STOCK</span>
+            <span className="col-actions">ACTIONS</span>
+          </div>
+
+          {filteredProducts.map((product) => (
+            <div className="products-table-row" key={product.id}>
+              <span className="col-check">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.has(product.id)}
+                  onChange={() => toggleSelected(product.id)}
+                  aria-label={`Select ${product.name}`}
+                />
+              </span>
+
+              <span className="col-code">
+                <span className="row-thumb">
+                  {product.imageUrl ? <img src={product.imageUrl} alt={product.name} /> : null}
+                </span>
+                {product.code}
+              </span>
+
+              <span className="col-name">{product.name}</span>
+              <span className="col-category">{product.category}</span>
+              <span className="col-brand">{product.brand}</span>
+              <span className="col-price">{formatPrice(product.price)}</span>
+              <span className="col-stock">{product.stock}</span>
+
+              <span className="col-actions">
+                <button type="button" className="btn-pill btn-edit" onClick={() => openEditModal(product)}>
+                  Edit
+                </button>
+                <button type="button" className="btn-pill btn-delete" onClick={() => handleDelete(product.id)}>
+                  Delete
+                </button>
+              </span>
+            </div>
+          ))}
+
+          {filteredProducts.length === 0 && products.length === 0 && (
+            <p className="empty-state">No products yet. Add your first product to get started.</p>
+          )}
+
+          {filteredProducts.length === 0 && products.length > 0 && (
+            <p className="empty-state">No products match that search.</p>
+          )}
+        </div>
+
+        {showModal && (
+          <div className="modal-overlay" onClick={closeModal}>
+            <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <h2 className="modal-title">{editingId ? 'Edit product' : 'Add a new product'}</h2>
+                <button type="button" className="modal-close" onClick={closeModal} aria-label="Close">
+                  ×
+                </button>
+              </div>
+
+              <label className="upload-image-box">
+                <input type="file" accept="image/*" onChange={handleImageUpload} hidden />
+                {form.imageUrl ? (
+                  <img src={form.imageUrl} alt="Product preview" className="upload-image-preview" />
+                ) : (
+                  <span className="upload-image-btn">Upload Image</span>
+                )}
+              </label>
+              <p className="upload-image-hint">JPG or PNG, max 25MB, 16:9 landscape photos only.</p>
+              {imageError && <p className="upload-image-error">{imageError}</p>}
+
+              <div className="form-grid">
+                <div>
+                  <label className="form-label">Product Name</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={form.name}
+                    onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                  />
+                </div>
+
+                <div>
+                  <label className="form-label">Category</label>
+                  <select
+                    className="form-select-block"
+                    value={form.category}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
+                  >
+                    <option value="">Select Category</option>
+                    {PART_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="form-label">Brand</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={form.brand}
+                    onChange={(e) => setForm((prev) => ({ ...prev, brand: e.target.value }))}
+                  />
+                </div>
+
+                <div>
+                  <label className="form-label">Warranty</label>
+                  <div className="warranty-input-wrap">
+                    {showsNumberField && (
+                      <input
+                        type="number"
+                        min={0}
+                        className="form-input warranty-number"
+                        placeholder="e.g. 6"
+                        value={form.warrantyValue}
+                        onChange={(e) => setForm((prev) => ({ ...prev, warrantyValue: e.target.value }))}
+                      />
+                    )}
+                    <select
+                      className="form-select-block warranty-unit"
+                      value={form.warrantyUnit}
+                      onChange={(e) => setForm((prev) => ({ ...prev, warrantyUnit: e.target.value, warrantyValue: '' }))}
+                    >
+                      <option value="">Select Warranty</option>
+                      {WARRANTY_UNITS.map((w) => (
+                        <option key={w} value={w}>
+                          {w}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="form-label">Price</label>
+                  <div className="price-input-wrap">
+                    <span className="price-input-prefix">₱</span>
+                    <input
+                      type="number"
+                      min={0}
+                      className="form-input price-input"
+                      value={form.price}
+                      onChange={(e) => setForm((prev) => ({ ...prev, price: e.target.value }))}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="form-label">Stock</label>
+                  <input
+                    type="number"
+                    min={0}
+                    className="form-input"
+                    value={form.stock}
+                    onChange={(e) => setForm((prev) => ({ ...prev, stock: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <p className="specs-label">SPECIFICATIONS</p>
+
+              {specFieldsForCategory.length > 0 && (
+                <div className="form-grid">
+                  {specFieldsForCategory.map((field) => (
+                    <div key={field}>
+                      <label className="form-label">{field}</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={specValues[field] ?? ''}
+                        onChange={(e) => setSpecValues((prev) => ({ ...prev, [field]: e.target.value }))}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {customSpecs.length > 0 && (
+                <div className="custom-specs-list">
+                  {customSpecs.map((row) => (
+                    <div className="custom-spec-row" key={row.id}>
+                      <input
+                        type="text"
+                        className="form-input custom-spec-label"
+                        placeholder="Spec name (e.g. Weight)"
+                        value={row.label}
+                        onChange={(e) => updateCustomSpecRow(row.id, 'label', e.target.value)}
+                      />
+                      <input
+                        type="text"
+                        className="form-input custom-spec-value"
+                        placeholder="Value (e.g. 1.2 kg)"
+                        value={row.value}
+                        onChange={(e) => updateCustomSpecRow(row.id, 'value', e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn-remove-spec"
+                        onClick={() => removeCustomSpecRow(row.id)}
+                        aria-label="Remove specification"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <button type="button" className="btn-add-spec" onClick={addCustomSpecRow}>
+                + Add Specification
+              </button>
+
+              <div className="features-block">
+                <p className="specs-label">FEATURES (OPTIONAL)</p>
+
+                {customFeatures.length > 0 && (
+                  <div className="custom-specs-list">
+                    {customFeatures.map((row) => (
+                      <div className="custom-feature-row" key={row.id}>
+                        <input
+                          type="text"
+                          className="form-input custom-feature-value"
+                          placeholder="Describe a standout feature..."
+                          value={row.value}
+                          onChange={(e) => updateCustomFeatureRow(row.id, e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn-remove-spec"
+                          onClick={() => removeCustomFeatureRow(row.id)}
+                          aria-label="Remove feature"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <button type="button" className="btn-add-spec" onClick={addCustomFeatureRow}>
+                  + Add Feature
+                </button>
+              </div>
+
+              <div className="modal-actions">
+                <button type="button" className="btn btn-ghost" onClick={closeModal}>
+                  Cancel
+                </button>
+                <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={!canSubmit}>
+                  {editingId ? 'Save changes' : 'Add Product'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <style>{adminProductsStyles}</style>
     </AdminLayout>
   );
 };
+
+const UploadIcon: React.FC = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M12 3v12" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M7 8l5-5 5 5" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const adminProductsStyles = `
+  .admin-products {
+    position: relative;
+    color: #FFFFFF;
+  }
+
+  .admin-products::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background-image: url(${bgImage});
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+
+  .btn-import {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #FFFFFF;
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .btn-import:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .toolbar-row {
+    display: flex;
+    gap: 16px;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+  }
+
+  .search-field {
+    flex: 1;
+    min-width: 240px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    background: rgba(255, 255, 255, 0.03);
+    padding: 12px 20px;
+  }
+
+  .search-field input {
+    width: 100%;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: #FFFFFF;
+    font-size: 13px;
+    font-family: inherit;
+  }
+
+  .search-field input::placeholder {
+    color: rgba(255, 255, 255, 0.4);
+  }
+
+  .sort-field {
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    background: rgba(255, 255, 255, 0.03);
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+  }
+
+  .sort-field select {
+    background: transparent;
+    border: none;
+    outline: none;
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 13px;
+    font-family: inherit;
+    padding: 12px 4px;
+    cursor: pointer;
+  }
+
+  .sort-field select option {
+    background: #0B0714;
+    color: #FFFFFF;
+  }
+
+  .btn-add {
+    flex-shrink: 0;
+    background: linear-gradient(135deg, #1200B7, #5E2B4F);
+    color: #FFFFFF;
+    border: none;
+    padding: 12px 26px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: opacity 0.2s ease;
+  }
+
+  .btn-add:hover {
+    opacity: 0.88;
+  }
+
+  .products-table {
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .products-table-head,
+  .products-table-row {
+    display: grid;
+    grid-template-columns: 40px 90px 1fr 130px 130px 110px 90px 160px;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 20px;
+  }
+
+  .products-table-head {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: rgba(255, 255, 255, 0.4);
+  }
+
+  .products-table-row {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 13px;
+  }
+
+  .products-table-row:last-child {
+    border-bottom: none;
+  }
+
+  .col-check input {
+    accent-color: #1200B7;
+    cursor: pointer;
+  }
+
+  .col-code {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: rgba(255, 255, 255, 0.5);
+    font-weight: 500;
+  }
+
+  .row-thumb {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: #3A3A42;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .row-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .col-name {
+    font-weight: 600;
+    color: #FFFFFF;
+  }
+
+  .col-category,
+  .col-brand {
+    color: rgba(255, 255, 255, 0.7);
+  }
+
+  .col-price {
+    font-weight: 700;
+  }
+
+  .col-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .btn-pill {
+    border: none;
+    border-radius: 999px;
+    padding: 7px 16px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .btn-edit {
+    background: rgba(255, 255, 255, 0.08);
+    color: #FFFFFF;
+  }
+
+  .btn-edit:hover {
+    background: rgba(255, 255, 255, 0.15);
+  }
+
+  .btn-delete {
+    background: rgba(248, 113, 113, 0.15);
+    color: #f87171;
+  }
+
+  .btn-delete:hover {
+    background: rgba(248, 113, 113, 0.25);
+  }
+
+  .empty-state {
+    text-align: center;
+    color: rgba(255, 255, 255, 0.4);
+    padding: 48px 0;
+    margin: 0;
+  }
+
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 9999;
+  }
+
+  .modal-card {
+    width: 100%;
+    max-width: 640px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: #0B0714;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 20px;
+    padding: 28px;
+  }
+
+  .modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+  }
+
+  .modal-title {
+    font-size: 18px;
+    font-weight: 700;
+    margin: 0;
+  }
+
+  .modal-close {
+    background: transparent;
+    border: none;
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .modal-close:hover {
+    color: #FFFFFF;
+  }
+
+  .upload-image-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    aspect-ratio: 16 / 8;
+    border-radius: 14px;
+    background: #3A3A42;
+    margin-bottom: 8px;
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .upload-image-preview {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .upload-image-btn {
+    background: rgba(255, 255, 255, 0.85);
+    color: #111;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 10px 22px;
+    border-radius: 8px;
+  }
+
+  .upload-image-hint {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.4);
+    margin: 0 0 14px;
+  }
+
+  .upload-image-error {
+    font-size: 12px;
+    color: #f87171;
+    margin: 0 0 16px;
+  }
+
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 16px;
+  }
+
+  .form-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.6);
+    margin: 0 0 8px;
+  }
+
+  .form-input,
+  .form-select-block {
+    width: 100%;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 10px;
+    padding: 12px 14px;
+    color: #FFFFFF;
+    font-family: inherit;
+    font-size: 14px;
+    margin-bottom: 18px;
+    box-sizing: border-box;
+  }
+
+  .form-select-block {
+    cursor: pointer;
+  }
+
+  .form-select-block option {
+    background: #0B0714;
+  }
+
+  .price-input-wrap {
+    position: relative;
+    margin-bottom: 18px;
+  }
+
+  .price-input-prefix {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 14px;
+  }
+
+  .price-input {
+    margin-bottom: 0;
+    padding-left: 28px;
+  }
+
+  .warranty-input-wrap {
+    display: flex;
+    gap: 8px;
+  }
+
+  .warranty-number {
+    flex: 0 0 90px;
+  }
+
+  .warranty-unit {
+    flex: 1;
+  }
+
+  .specs-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: #6FB8FF;
+    letter-spacing: 0.04em;
+    margin: 4px 0 14px;
+  }
+
+  .custom-specs-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .custom-spec-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 32px;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .custom-feature-row {
+    display: grid;
+    grid-template-columns: 1fr 32px;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .custom-spec-row .form-input,
+  .custom-feature-row .form-input {
+    margin-bottom: 0;
+  }
+
+  .btn-remove-spec {
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    border: 1px solid rgba(248, 113, 113, 0.4);
+    background: rgba(248, 113, 113, 0.12);
+    color: #f87171;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .btn-remove-spec:hover {
+    background: rgba(248, 113, 113, 0.22);
+  }
+
+  .btn-add-spec {
+    background: rgba(111, 184, 255, 0.1);
+    border: 1px dashed rgba(111, 184, 255, 0.5);
+    color: #6FB8FF;
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-bottom: 20px;
+  }
+
+  .btn-add-spec:hover {
+    background: rgba(111, 184, 255, 0.18);
+  }
+
+  .features-block {
+    margin-bottom: 4px;
+  }
+
+  .modal-actions {
+    display: flex;
+    gap: 12px;
+    margin-top: 8px;
+  }
+
+  .btn {
+    flex: 1;
+    font-size: 16px;
+    font-weight: 500;
+    padding: 12px 20px;
+    text-align: center;
+    border-radius: 999px;
+    border: none;
+    cursor: pointer;
+  }
+
+  .btn-primary {
+    background: linear-gradient(135deg, #1200B7, #5E2B4F);
+    color: #FFFFFF;
+  }
+
+  .btn-primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    color: #FFFFFF;
+  }
+
+  @media (max-width: 900px) {
+    .products-table-head,
+    .products-table-row {
+      grid-template-columns: 32px 70px 1fr 100px 90px 140px;
+    }
+    .col-brand,
+    .col-stock {
+      display: none;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .form-grid {
+      grid-template-columns: 1fr;
+    }
+    .custom-spec-row {
+      grid-template-columns: 1fr 1fr;
+    }
+    .custom-spec-row .btn-remove-spec {
+      grid-column: 1 / -1;
+      justify-self: end;
+    }
+  }
+`;

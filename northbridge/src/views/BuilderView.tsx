@@ -1,16 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import type { Product as CatalogProduct } from '../models/ProductModel';
-import bgImage from '../assets/main bg.png'; // same background used on HomeView
+import bgImage from '../assets/main bg.png';
 
 interface BuilderViewProps {
   builderVM: ReturnType<typeof useBuilderViewModel>;
 }
 
-// ============================================================
-// SAMPLE DATA — replace with your real product database via builderVM
-// Every category now has 3–4 items so alternatives can populate everywhere
-// ============================================================
 type Category = 'CPU' | 'GPU' | 'Motherboard' | 'RAM' | 'Storage' | 'PSU' | 'Case' | 'Cooler';
 
 interface Product {
@@ -28,37 +24,29 @@ interface Product {
 const CATEGORIES: Category[] = ['CPU', 'GPU', 'Motherboard', 'RAM', 'Storage', 'PSU', 'Case', 'Cooler'];
 
 const SAMPLE_PRODUCTS: Product[] = [
-  // CPU
   { id: 'p1', category: 'CPU', brand: 'AMD', name: 'Ryzen 5 7600X', spec: '4.7GHz 6-Core · Socket AM5', price: 14500, socket: 'AM5', igpu: false },
   { id: 'p2', category: 'CPU', brand: 'AMD', name: 'Ryzen 3 3200G', spec: 'Radeon Vega 8 Graphics · Socket AM4', price: 4200, socket: 'AM4', igpu: true },
   { id: 'p3', category: 'CPU', brand: 'Intel', name: 'Core i5-14600K', spec: '5.3GHz 14-Core · Socket LGA1700', price: 16800, socket: 'LGA1700', igpu: true },
   { id: 'p4', category: 'CPU', brand: 'AMD', name: 'Ryzen 9 9950X3D', spec: '4.3GHz 16-Core · Socket AM5', price: 42900, socket: 'AM5', igpu: false },
-  // GPU
   { id: 'p5', category: 'GPU', brand: 'NVIDIA', name: 'GeForce RTX 4060', spec: '8GB GDDR6', price: 18900 },
   { id: 'p5b', category: 'GPU', brand: 'NVIDIA', name: 'GeForce RTX 4070 Super', spec: '12GB GDDR6X', price: 39900 },
   { id: 'p5c', category: 'GPU', brand: 'AMD', name: 'Radeon RX 7800 XT', spec: '16GB GDDR6', price: 32500 },
   { id: 'p5d', category: 'GPU', brand: 'NVIDIA', name: 'GeForce RTX 4060 Ti', spec: '16GB GDDR6', price: 25900 },
-  // Motherboard
   { id: 'p6', category: 'Motherboard', brand: 'Gigabyte', name: 'A520M-S2H', spec: 'Socket AM4 · DDR4 · mATX', price: 3600, socket: 'AM4', ramType: 'DDR4' },
   { id: 'p6b', category: 'Motherboard', brand: 'ASUS', name: 'ROG STRIX B650E-F', spec: 'Socket AM5 · DDR5 · ATX', price: 13900, socket: 'AM5', ramType: 'DDR5' },
   { id: 'p6c', category: 'Motherboard', brand: 'MSI', name: 'PRO Z790-A', spec: 'Socket LGA1700 · DDR5 · ATX', price: 11500, socket: 'LGA1700', ramType: 'DDR5' },
-  // RAM
   { id: 'p7', category: 'RAM', brand: 'Corsair', name: 'Vengeance DDR5', spec: '32GB (2x16) 6000MHz', price: 6200, ramType: 'DDR5' },
   { id: 'p7b', category: 'RAM', brand: 'Kingston', name: 'Fury Beast DDR4', spec: '16GB (2x8) 3200MHz', price: 2450, ramType: 'DDR4' },
   { id: 'p7c', category: 'RAM', brand: 'G.Skill', name: 'Trident Z5 DDR5', spec: '32GB (2x16) 6400MHz', price: 7100, ramType: 'DDR5' },
-  // Storage
   { id: 'p8', category: 'Storage', brand: 'Samsung', name: '980 Pro NVMe', spec: '1TB PCIe 4.0 SSD', price: 5800 },
   { id: 'p8b', category: 'Storage', brand: 'WD', name: 'Blue SN570', spec: '500GB PCIe 3.0 SSD', price: 2100 },
   { id: 'p8c', category: 'Storage', brand: 'Crucial', name: 'P3 Plus', spec: '2TB PCIe 4.0 SSD', price: 8600 },
-  // PSU
   { id: 'p9', category: 'PSU', brand: 'Corsair', name: 'RM750e', spec: '750W 80+ Gold', price: 5900 },
   { id: 'p9b', category: 'PSU', brand: 'Seasonic', name: 'Focus GX-650', spec: '650W 80+ Gold', price: 5200 },
   { id: 'p9c', category: 'PSU', brand: 'EVGA', name: 'SuperNOVA 850', spec: '850W 80+ Gold', price: 7400 },
-  // Case
   { id: 'p10', category: 'Case', brand: 'NZXT', name: 'H5 Flow', spec: 'Mid Tower · High Airflow', price: 4300 },
   { id: 'p10b', category: 'Case', brand: 'Lian Li', name: 'Lancool 216', spec: 'Mid Tower · Mesh Front', price: 4800 },
   { id: 'p10c', category: 'Case', brand: 'Corsair', name: '4000D Airflow', spec: 'Mid Tower · High Airflow', price: 5200 },
-  // Cooler
   { id: 'p11', category: 'Cooler', brand: 'Arctic', name: 'Liquid Freezer III 240', spec: '240mm AIO', price: 5600 },
   { id: 'p11b', category: 'Cooler', brand: 'Deepcool', name: 'AK620', spec: 'Dual Tower Air Cooler', price: 3200 },
   { id: 'p11c', category: 'Cooler', brand: 'Noctua', name: 'NH-D15', spec: 'Dual Tower Air Cooler', price: 5400 },
@@ -72,16 +60,26 @@ interface SlotState {
   source: 'ai' | 'manual' | null;
 }
 
+const emptySlots = () =>
+  Object.fromEntries(CATEGORIES.map((c) => [c, { chosen: null, alternatives: [], source: null }])) as unknown as Record<Category, SlotState>;
+
+const emptyText = () =>
+  Object.fromEntries(CATEGORIES.map((c) => [c, ''])) as Record<Category, string>;
+
+const productLabel = (p: Product) => `${p.brand} ${p.name} — ₱${p.price.toLocaleString('en-PH')}`;
+
+const textFromSlots = (s: Record<Category, SlotState>): Record<Category, string> =>
+  Object.fromEntries(CATEGORIES.map((c) => [c, s[c].chosen ? productLabel(s[c].chosen as Product) : ''])) as Record<Category, string>;
+
 export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   const [budget, setBudget] = useState(50000);
   const [useCase, setUseCase] = useState<(typeof USE_CASES)[number]>('Gaming');
   const [brandFilter, setBrandFilter] = useState('');
-  const [slots, setSlots] = useState<Record<Category, SlotState>>(
-    Object.fromEntries(CATEGORIES.map((c) => [c, { chosen: null, alternatives: [], source: null }])) as unknown as Record<Category, SlotState>
-  );
+  const [slots, setSlots] = useState<Record<Category, SlotState>>(emptySlots());
+  const [partInputText, setPartInputText] = useState<Record<Category, string>>(emptyText());
+  const [openSuggestFor, setOpenSuggestFor] = useState<Category | null>(null);
   const [openExplain, setOpenExplain] = useState<Record<string, boolean>>({});
   const [openAlts, setOpenAlts] = useState<Record<string, boolean>>({});
-  // NEW: tracks which single alt-card's info explanation is open, per part + alt index
   const [openAltExplain, setOpenAltExplain] = useState<Record<string, boolean>>({});
 
   const productsOf = (cat: Category) => SAMPLE_PRODUCTS.filter((p) => p.category === cat);
@@ -107,23 +105,28 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
       next[cat] = { chosen: ranked[0] ?? null, alternatives: ranked.slice(1, 4), source: 'ai' };
     });
     setSlots(next);
+    setPartInputText(textFromSlots(next));
   };
 
   const handleClear = () => {
-    setSlots(Object.fromEntries(CATEGORIES.map((c) => [c, { chosen: null, alternatives: [], source: null }])) as unknown as Record<Category, SlotState>);
+    setSlots(emptySlots());
+    setPartInputText(emptyText());
     setOpenAltExplain({});
+    setOpenSuggestFor(null);
     builderVM.clearBuild();
   };
 
   const handleManualPick = (cat: Category, productId: string) => {
     if (!productId) {
       setSlots((prev) => ({ ...prev, [cat]: { chosen: null, alternatives: [], source: null } }));
+      setPartInputText((prev) => ({ ...prev, [cat]: '' }));
       return;
     }
     const product = SAMPLE_PRODUCTS.find((p) => p.id === productId);
     if (!product) return;
     const ranked = rankPool(cat, product.price).filter((p) => p.id !== product.id);
     setSlots((prev) => ({ ...prev, [cat]: { chosen: product, alternatives: ranked.slice(0, 3), source: 'manual' } }));
+    setPartInputText((prev) => ({ ...prev, [cat]: productLabel(product) }));
     builderVM.selectPart(cat, {
       id: product.id,
       name: product.name,
@@ -138,15 +141,37 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
     } satisfies CatalogProduct);
   };
 
+  const handlePartTyping = (cat: Category, value: string) => {
+    setPartInputText((prev) => ({ ...prev, [cat]: value }));
+    setOpenSuggestFor(cat);
+    if (value.trim() === '') {
+      handleManualPick(cat, '');
+      return;
+    }
+    const match = productsOf(cat).find((p) => productLabel(p).toLowerCase() === value.toLowerCase());
+    if (match) handleManualPick(cat, match.id);
+  };
+
+  const suggestionsFor = (cat: Category) => {
+    const value = partInputText[cat]?.trim().toLowerCase() ?? '';
+    if (!value) return productsOf(cat);
+    return productsOf(cat).filter((p) => productLabel(p).toLowerCase().includes(value));
+  };
+
+  const handleSuggestionPick = (cat: Category, product: Product) => {
+    handleManualPick(cat, product.id);
+    setOpenSuggestFor(null);
+  };
+
   const handleUseAlternative = (cat: Category, index: number) => {
-    setSlots((prev) => {
-      const entry = prev[cat];
-      const newChosen = entry.alternatives[index];
-      const restored = entry.chosen as Product;
-      const newAlts = [...entry.alternatives];
-      newAlts.splice(index, 1, restored);
-      return { ...prev, [cat]: { chosen: newChosen, alternatives: newAlts, source: entry.source } };
-    });
+    const entry = slots[cat];
+    const newChosen = entry.alternatives[index];
+    const restored = entry.chosen as Product;
+    const newAlts = [...entry.alternatives];
+    newAlts.splice(index, 1, restored);
+    const newSlots = { ...slots, [cat]: { chosen: newChosen, alternatives: newAlts, source: entry.source } };
+    setSlots(newSlots);
+    setPartInputText((prev) => ({ ...prev, [cat]: productLabel(newChosen) }));
   };
 
   const filledSlots = CATEGORIES.filter((c) => slots[c].chosen);
@@ -175,7 +200,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
 
   const toggleExplain = (cat: string) => setOpenExplain((p) => ({ ...p, [cat]: !p[cat] }));
   const toggleAlts = (cat: string) => setOpenAlts((p) => ({ ...p, [cat]: !p[cat] }));
-  // NEW: toggles just one alt-card's explanation, identified by "CAT-index"
   const toggleAltExplain = (key: string) => setOpenAltExplain((p) => ({ ...p, [key]: !p[key] }));
 
   return (
@@ -186,7 +210,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
       </div>
 
       <div className="builder-layout">
-        {/* ---------------- LEFT: filters / use case / budget ---------------- */}
         <aside className="builder-sidebar">
           <h3 className="sidebar-title">Generate your build</h3>
 
@@ -230,7 +253,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           <button className="btn-clear" onClick={handleClear}>Clear Selection</button>
         </aside>
 
-        {/* ---------------- RIGHT: results ---------------- */}
         <main className="builder-results">
           <div className="summary-card">
             <div className={`ring ${confidenceScore === null ? 'ring-empty' : ''}`}>
@@ -271,22 +293,39 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
             const { chosen, alternatives } = slots[cat];
             const explainKey = cat;
             const altKey = cat;
+            const suggestions = suggestionsFor(cat);
 
             return (
               <div className="part-card" key={cat}>
                 <span className="part-category">{cat}</span>
-                <select
-                  className="part-select"
-                  value={chosen?.id ?? ''}
-                  onChange={(e) => handleManualPick(cat, e.target.value)}
-                >
-                  <option value="">No part selected yet.</option>
-                  {productsOf(cat).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.brand} {p.name} — ₱{p.price.toLocaleString('en-PH')}
-                    </option>
-                  ))}
-                </select>
+
+                <div className="part-input-wrap">
+                  <input
+                    type="text"
+                    className="part-select"
+                    value={partInputText[cat]}
+                    placeholder="Choose a part..."
+                    onFocus={() => setOpenSuggestFor(cat)}
+                    onChange={(e) => handlePartTyping(cat, e.target.value)}
+                    onBlur={() => setTimeout(() => setOpenSuggestFor((prev) => (prev === cat ? null : prev)), 120)}
+                  />
+                  {openSuggestFor === cat && suggestions.length > 0 && (
+                    <div className="part-suggestions">
+                      {suggestions.map((p) => (
+                        <div
+                          key={p.id}
+                          className="suggestion-item"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleSuggestionPick(cat, p);
+                          }}
+                        >
+                          {productLabel(p)}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
                 {chosen && (
                   <>
@@ -301,7 +340,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
 
                     {openExplain[explainKey] && (
                       <div className="ai-explanation">
-                        <strong>AI Explanation</strong> of the part — why it fits your {useCase.toLowerCase()} build at this budget tier.
+                        <strong>AI Explanation</strong> lorem ipmsum kinemberlu {useCase.toLowerCase()} build at this budget tier.
                       </div>
                     )}
 
@@ -327,7 +366,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
                                   </div>
                                   <span className="alt-price">₱{alt.price.toLocaleString('en-PH')}</span>
 
-                                  {/* only this alt-card's explanation shows, only when its own info button is open */}
                                   {openAltExplain[altExplainKey] && (
                                     <p className="alt-desc">
                                       {alt.price < chosen.price ? 'More budget-friendly' : 'Higher tier'} than the main pick, {Math.abs(Math.round(((alt.price - chosen.price) / chosen.price) * 100))}% {alt.price < chosen.price ? 'less' : 'more'} expensive.
@@ -358,7 +396,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           color: #FFFFFF;
           box-sizing: border-box;
           padding: 0 64px 96px;
-          /* background-image/size/position/repeat/attachment removed from here */
         }
 
         .builder-view::before {
@@ -396,7 +433,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           align-items: start;
         }
 
-        /* ---------------- Sidebar ---------------- */
         .builder-sidebar {
           background: linear-gradient(135deg, rgba(18, 0, 183, 0.1), rgba(94, 43, 79, 0.1));
           border: 1px solid rgba(255, 255, 255, 0.12);
@@ -499,7 +535,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           margin-top: 10px;
         }
 
-        /* ---------------- Results ---------------- */
         .builder-results {
           display: flex;
           flex-direction: column;
@@ -651,6 +686,10 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           display: block;
         }
 
+        .part-input-wrap {
+          position: relative;
+        }
+
         .part-select {
           width: 100%;
           font-size: 18px;
@@ -658,9 +697,39 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           padding: 12px 14px;
           border-radius: 10px;
           border: 1px solid rgba(255, 255, 255, 0.15);
-          background: rgba(255, 255, 255, 0.03);
+          background: #0B0714;
           color: #FFFFFF;
           box-sizing: border-box;
+          font-family: inherit;
+        }
+
+        .part-select::placeholder {
+          color: rgba(255, 255, 255, 0.4);
+        }
+
+        .part-suggestions {
+          position: absolute;
+          top: calc(100% + 6px);
+          left: 0;
+          right: 0;
+          background: #0B0714;
+          border: 1px solid rgba(255, 255, 255, 0.15);
+          border-radius: 10px;
+          max-height: 240px;
+          overflow-y: auto;
+          z-index: 20;
+          box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+        }
+
+        .suggestion-item {
+          padding: 12px 14px;
+          font-size: 16px;
+          color: #FFFFFF;
+          cursor: pointer;
+        }
+
+        .suggestion-item:hover {
+          background: rgba(255, 255, 255, 0.06);
         }
 
         .part-row {

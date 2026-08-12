@@ -24,7 +24,7 @@ export interface NavigationItem {
 export const NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'home', label: 'Home', icon: '🏠' },
   { id: 'builder', label: 'Builder', icon: '🛠️' },
-  { id: 'products', label: 'Products', icon: '📦' },
   { id: 'calculator', label: 'Calculator', icon: '🧮' },
+  { id: 'products', label: 'Products', icon: '📦' },
   { id: 'builds', label: 'Community', icon: '💻' }
 ];

@@ -36,7 +36,7 @@ export const authViewStyles = `
 
   .auth-card {
     width: 100%;
-    max-width: 480px;
+    max-width: 700px;
     background: linear-gradient(160deg, rgba(18, 0, 183, 0.35), rgba(94, 43, 79, 0.35)), #0B0714;
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 24px;

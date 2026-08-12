@@ -21,7 +21,7 @@ interface Build {
   parts: BuildPart[];
 }
 
-const MOCK_BUILDS: Build[] = [
+const INITIAL_BUILDS: Build[] = [
   {
     id: 'build-1',
     author: 'jeon_wonwoo',
@@ -169,6 +169,43 @@ const MOCK_BUILDS: Build[] = [
   },
 ];
 
+const PART_CATEGORIES = ['CPU', 'Motherboard', 'GPU', 'RAM', 'Storage', 'PSU', 'Case', 'Cooler'];
+
+const SAMPLE_PART_CATALOG: Record<string, { name: string; specs: string; price: number }[]> = {
+  CPU: [
+    { name: 'AMD Ryzen 5 7600X', specs: '4.7GHz 6-Core · Socket AM5', price: 14500 },
+    { name: 'Intel Core i5-14600K', specs: '5.3GHz 14-Core · Socket LGA1700', price: 16800 },
+  ],
+  Motherboard: [
+    { name: 'Gigabyte A520M-S2H', specs: 'Socket AM4 · DDR4 · mATX', price: 3600 },
+    { name: 'ASUS ROG STRIX B650E-F', specs: 'Socket AM5 · DDR5 · ATX', price: 13900 },
+  ],
+  GPU: [
+    { name: 'NVIDIA GeForce RTX 4060', specs: '8GB GDDR6', price: 18900 },
+    { name: 'NVIDIA GeForce RTX 4070 Super', specs: '12GB GDDR6X', price: 39900 },
+  ],
+  RAM: [
+    { name: 'Corsair Vengeance DDR5', specs: '32GB (2x16) 6000MHz', price: 6200 },
+    { name: 'Kingston Fury Beast DDR4', specs: '16GB (2x8) 3200MHz', price: 2450 },
+  ],
+  Storage: [
+    { name: 'Samsung 980 Pro NVMe', specs: '1TB PCIe 4.0 SSD', price: 5800 },
+    { name: 'WD Blue SN570', specs: '500GB PCIe 3.0 SSD', price: 2100 },
+  ],
+  PSU: [
+    { name: 'Corsair RM750e', specs: '750W 80+ Gold Fully Modular', price: 5900 },
+    { name: 'Seasonic Focus GX-650', specs: '650W 80+ Gold Fully Modular', price: 5200 },
+  ],
+  Case: [
+    { name: 'NZXT H5 Flow', specs: 'Mid Tower · High Airflow', price: 4300 },
+    { name: 'Lian Li Lancool 216', specs: 'Mid Tower · Mesh Front', price: 4800 },
+  ],
+  Cooler: [
+    { name: 'Arctic Liquid Freezer III 240', specs: '240mm AIO Liquid Cooler', price: 5600 },
+    { name: 'Deepcool AK620', specs: 'Dual Tower Air Cooler', price: 3200 },
+  ],
+};
+
 interface BuildsViewProps {
   navigateTo: (page: PageId) => void;
   onRefreshBuilderState?: () => void;
@@ -185,11 +222,21 @@ const avatarColor = (seed: string): string => {
 };
 
 export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBuilderState }) => {
+  const [builds, setBuilds] = useState<Build[]>(INITIAL_BUILDS);
   const [query, setQuery] = useState('');
   const [sortMostPopular, setSortMostPopular] = useState(true);
   const [selectedBuild, setSelectedBuild] = useState<Build | null>(null);
 
-  const filteredBuilds = MOCK_BUILDS
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [uploadImage, setUploadImage] = useState<string | null>(null);
+  const [uploadPrice, setUploadPrice] = useState('');
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadDescription, setUploadDescription] = useState('');
+  const [uploadParts, setUploadParts] = useState<BuildPart[]>([]);
+  const [pickCategory, setPickCategory] = useState('');
+  const [pickProductName, setPickProductName] = useState('');
+
+  const filteredBuilds = builds
     .filter((build) => {
       const term = query.trim().toLowerCase();
       if (term === '') return true;
@@ -212,7 +259,63 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
 
   const handleHeartClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    // TODO: wire up actual like/favorite logic here
+  };
+
+  const resetUploadForm = () => {
+    setUploadImage(null);
+    setUploadPrice('');
+    setUploadTitle('');
+    setUploadDescription('');
+    setUploadParts([]);
+    setPickCategory('');
+    setPickProductName('');
+  };
+
+  const openUploadModal = () => setShowUploadModal(true);
+  const closeUploadModal = () => {
+    setShowUploadModal(false);
+    resetUploadForm();
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setUploadImage(reader.result as string);
+    reader.readAsDataURL(file);
+  };
+
+  const productsForCategory = pickCategory ? SAMPLE_PART_CATALOG[pickCategory] ?? [] : [];
+
+  const handleAddPart = () => {
+    if (!pickCategory || !pickProductName) return;
+    const product = productsForCategory.find((p) => p.name === pickProductName);
+    if (!product) return;
+    setUploadParts((prev) => [...prev, { category: pickCategory, ...product }]);
+    setPickCategory('');
+    setPickProductName('');
+  };
+
+  const handleRemovePart = (index: number) => {
+    setUploadParts((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleSubmitUpload = () => {
+    if (!uploadTitle.trim()) return;
+
+    const newBuild: Build = {
+      id: `build-${Date.now()}`,
+      author: 'Wonwoo',
+      title: uploadTitle.trim(),
+      description: uploadDescription.trim(),
+      imageUrl: uploadImage ?? undefined,
+      price: Number(uploadPrice) || 0,
+      likes: 0,
+      parts: uploadParts,
+    };
+
+    setBuilds((prev) => [newBuild, ...prev]);
+    closeUploadModal();
   };
 
   return (
@@ -222,7 +325,7 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
           <h1 className="page-title">Complete Builds</h1>
           <p className="page-desc">Full parts lists other builders have finished and published.</p>
         </div>
-        <button type="button" className="btn-upload">
+        <button type="button" className="btn-upload" onClick={openUploadModal}>
           + Upload your build
         </button>
       </section>
@@ -338,6 +441,127 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
         </div>
       )}
 
+      {showUploadModal && (
+        <div className="modal-overlay" onClick={closeUploadModal}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h2 className="upload-modal-title">Upload your own build</h2>
+              <button type="button" className="modal-close" onClick={closeUploadModal} aria-label="Close">
+                ×
+              </button>
+            </div>
+
+            <div className="modal-head-author" style={{ marginBottom: 20 }}>
+              <span className="avatar" style={{ background: avatarColor('Wonwoo') }} />
+              <span className="modal-eyebrow">Wonwoo</span>
+            </div>
+
+            <label className="upload-image-box">
+              <input type="file" accept="image/*" onChange={handleImageUpload} hidden />
+              {uploadImage ? (
+                <img src={uploadImage} alt="Build preview" className="upload-image-preview" />
+              ) : (
+                <span className="upload-image-btn">Upload Image</span>
+              )}
+            </label>
+
+            <label className="form-label">Total Price</label>
+            <div className="price-input-wrap">
+              <span className="price-input-prefix">₱</span>
+              <input
+                type="number"
+                min={0}
+                className="form-input price-input"
+                value={uploadPrice}
+                onChange={(e) => setUploadPrice(e.target.value)}
+              />
+            </div>
+
+            <label className="form-label">Build Title</label>
+            <input
+              type="text"
+              className="form-input"
+              value={uploadTitle}
+              onChange={(e) => setUploadTitle(e.target.value)}
+            />
+
+            <label className="form-label">Description</label>
+            <input
+              type="text"
+              className="form-input"
+              value={uploadDescription}
+              onChange={(e) => setUploadDescription(e.target.value)}
+            />
+
+            <label className="form-label">Parts</label>
+            <div className="parts-picker-row">
+              <select
+                className="form-select"
+                value={pickCategory}
+                onChange={(e) => {
+                  setPickCategory(e.target.value);
+                  setPickProductName('');
+                }}
+              >
+                <option value="">Select Part</option>
+                {PART_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
+
+              <select
+                className="form-select"
+                value={pickProductName}
+                onChange={(e) => setPickProductName(e.target.value)}
+                disabled={!pickCategory}
+              >
+                <option value="">Select Product</option>
+                {productsForCategory.map((p) => (
+                  <option key={p.name} value={p.name}>{p.name} — {formatPrice(p.price)}</option>
+                ))}
+              </select>
+            </div>
+
+            {uploadParts.length > 0 && (
+              <div className="added-parts-list">
+                {uploadParts.map((part, i) => (
+                  <div className="added-part-row" key={`${part.category}-${i}`}>
+                    <div>
+                      <span className="modal-part-category">{part.category}</span>
+                      <p className="modal-part-name">{part.name}</p>
+                    </div>
+                    <div className="added-part-right">
+                      <span className="modal-part-price">{formatPrice(part.price)}</span>
+                      <button
+                        type="button"
+                        className="remove-part-btn"
+                        onClick={() => handleRemovePart(i)}
+                        aria-label="Remove part"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button type="button" className="btn-add-part" onClick={handleAddPart} disabled={!pickCategory || !pickProductName}>
+              + Add Part
+            </button>
+
+            <div className="modal-actions" style={{ marginTop: 24 }}>
+              <button type="button" className="btn btn-ghost" onClick={closeUploadModal}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-primary" onClick={handleSubmitUpload}>
+                Upload Build
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <style>{`
         .builds-view {
           position: relative;
@@ -371,7 +595,7 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
         .page-title {
           font-size: 64px;
           font-weight: 700;
-          margin: 0 0 12px;
+          margin: 30px 0 12px;
         }
 
         .page-desc {
@@ -449,7 +673,7 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
 
         .builds-grid {
           display: grid;
-          grid-template-columns: repeat(4, 1fr);
+          grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
           gap: 20px;
         }
 
@@ -522,8 +746,6 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
           display: flex;
           align-items: center;
           justify-content: space-between;
-          border-top: none;
-          box-shadow: none;
         }
 
         .build-price {
@@ -654,7 +876,6 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
           align-items: center;
           justify-content: space-between;
           margin-bottom: 20px;
-          border-top: none;
         }
 
         .modal-price {
@@ -743,17 +964,158 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
           color: #FFFFFF;
         }
 
-        @media (max-width: 1080px) {
-          .builds-grid {
-            grid-template-columns: repeat(2, 1fr);
-          }
+        .upload-modal-title {
+          font-size: 18px;
+          font-weight: 700;
+          margin: 0;
+        }
+
+        .upload-image-box {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          width: 100%;
+          aspect-ratio: 16 / 10;
+          border-radius: 14px;
+          background: #3A3A42;
+          margin-bottom: 20px;
+          overflow: hidden;
+          cursor: pointer;
+        }
+
+        .upload-image-preview {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+
+        .upload-image-btn {
+          background: rgba(255, 255, 255, 0.85);
+          color: #111;
+          font-size: 13px;
+          font-weight: 600;
+          padding: 10px 22px;
+          border-radius: 8px;
+        }
+
+        .form-label {
+          display: block;
+          font-size: 12px;
+          font-weight: 500;
+          color: rgba(255, 255, 255, 0.6);
+          margin: 0 0 8px;
+        }
+
+        .form-input,
+        .form-select {
+          width: 100%;
+          background: rgba(255, 255, 255, 0.03);
+          border: 1px solid rgba(255, 255, 255, 0.15);
+          border-radius: 10px;
+          padding: 12px 14px;
+          color: #FFFFFF;
+          font-family: inherit;
+          font-size: 14px;
+          margin-bottom: 18px;
+          box-sizing: border-box;
+        }
+
+        .form-select {
+          margin-bottom: 0;
+          cursor: pointer;
+        }
+
+        .form-select:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
+        }
+
+        .price-input-wrap {
+          position: relative;
+          margin-bottom: 18px;
+        }
+
+        .price-input-prefix {
+          position: absolute;
+          left: 14px;
+          top: 50%;
+          transform: translateY(-50%);
+          color: rgba(255, 255, 255, 0.5);
+          font-size: 14px;
+        }
+
+        .price-input {
+          margin-bottom: 0;
+          padding-left: 28px;
+        }
+
+        .parts-picker-row {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 12px;
+          margin-bottom: 16px;
+        }
+
+        .added-parts-list {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          margin-bottom: 16px;
+        }
+
+        .added-part-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 10px 14px;
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          border-radius: 10px;
+          background: rgba(255, 255, 255, 0.02);
+        }
+
+        .added-part-right {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+
+        .remove-part-btn {
+          background: transparent;
+          border: none;
+          color: rgba(255, 255, 255, 0.5);
+          font-size: 18px;
+          line-height: 1;
+          cursor: pointer;
+        }
+
+        .remove-part-btn:hover {
+          color: #f87171;
+        }
+
+        .btn-add-part {
+          width: 100%;
+          background: linear-gradient(135deg, #1200B7, #5E2B4F);
+          color: #FFFFFF;
+          border: none;
+          padding: 14px;
+          border-radius: 999px;
+          font-family: inherit;
+          font-size: 15px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+
+        .btn-add-part:disabled {
+          opacity: 0.4;
+          cursor: not-allowed;
         }
 
         @media (max-width: 640px) {
           .builds-view {
             padding: 40px 20px 64px;
           }
-          .builds-grid {
+          .parts-picker-row {
             grid-template-columns: 1fr;
           }
         }

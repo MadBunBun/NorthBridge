@@ -73,7 +73,7 @@ const LogoutIcon: React.FC = () => (
 
 const adminSidebarStyles = `
   .admin-sidebar {
-    width: 236px;
+    width: 250px;
     flex-shrink: 0;
     min-height: 100vh;
     display: flex;

@@ -1,16 +1,7 @@
 import React, { useState } from 'react';
-import bgImage from '../assets/main bg.png'; // place the provided background image here
-
-// ---------------------------------------------
-// Types
-// ---------------------------------------------
+import bgImage from '../assets/main bg.png';
 
 interface PartOption {
-  id: string;
-  label: string;
-}
-
-interface ResolutionOption {
   id: string;
   label: string;
 }
@@ -24,10 +15,7 @@ interface BottleneckResult {
 }
 
 type BalanceTier = 'excellent' | 'good' | 'noticeable' | 'poor';
-
-// ---------------------------------------------
-// Sample / mock data (front-end only, no backend wired up yet)
-// ---------------------------------------------
+type FieldKey = 'cpu' | 'gpu' | 'resolution';
 
 const CPU_OPTIONS: PartOption[] = [
   { id: 'i5-1135g7', label: 'Intel Core i5-1135G7' },
@@ -41,11 +29,23 @@ const GPU_OPTIONS: PartOption[] = [
   { id: 'rtx-4070-super', label: 'NVIDIA GeForce RTX 4070 Super' },
 ];
 
-const RESOLUTION_OPTIONS: ResolutionOption[] = [
+const RESOLUTION_OPTIONS: PartOption[] = [
   { id: '1080p', label: '1080p Resolution' },
   { id: '1440p', label: '1440p Resolution' },
   { id: '4k', label: '4K Resolution' },
 ];
+
+const OPTIONS: Record<FieldKey, PartOption[]> = {
+  cpu: CPU_OPTIONS,
+  gpu: GPU_OPTIONS,
+  resolution: RESOLUTION_OPTIONS,
+};
+
+const FIELD_META: Record<FieldKey, { label: string; placeholder: string }> = {
+  cpu: { label: 'CPU', placeholder: 'Choose a CPU...' },
+  gpu: { label: 'GPU', placeholder: 'Choose a GPU...' },
+  resolution: { label: 'Resolution', placeholder: 'Choose a resolution...' },
+};
 
 const BREAKDOWN_LEGEND: { range: string; label: string; tier: BalanceTier }[] = [
   { range: '0-10%', label: 'Excellent balance, optimal performance', tier: 'excellent' },
@@ -54,7 +54,6 @@ const BREAKDOWN_LEGEND: { range: string; label: string; tier: BalanceTier }[] = 
   { range: '30%+', label: 'Significant bottleneck, upgrade needed', tier: 'poor' },
 ];
 
-// Mock result used when the user hits "Generate Build" with the default sample picks
 const SAMPLE_RESULT: BottleneckResult = {
   percentage: 66,
   label: 'Poor Balance',
@@ -64,10 +63,6 @@ const SAMPLE_RESULT: BottleneckResult = {
     'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nunc vel nisi tristique, viverra ipsum vel, mollis lacus. Morbi varius, erat eget convallis rutrum, nulla eros laoreet augue, non congue nibh tortor id.',
 };
 
-// ---------------------------------------------
-// Helpers
-// ---------------------------------------------
-
 const getTier = (percentage: number): BalanceTier => {
   if (percentage <= 10) return 'excellent';
   if (percentage <= 20) return 'good';
@@ -75,27 +70,88 @@ const getTier = (percentage: number): BalanceTier => {
   return 'poor';
 };
 
-// ---------------------------------------------
-// Component
-// ---------------------------------------------
+interface SearchSelectProps {
+  field: FieldKey;
+  value: string;
+  isOpen: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  onTyping: (value: string) => void;
+  onSelect: (option: PartOption) => void;
+}
+
+const SearchSelect: React.FC<SearchSelectProps> = ({ field, value, isOpen, onOpen, onClose, onTyping, onSelect }) => {
+  const meta = FIELD_META[field];
+  const query = value.trim().toLowerCase();
+  const suggestions = query ? OPTIONS[field].filter((o) => o.label.toLowerCase().includes(query)) : OPTIONS[field];
+
+  return (
+    <>
+      <label className="field-label">{meta.label}</label>
+      <div className="search-select-wrap">
+        <input
+          type="text"
+          className="search-select"
+          value={value}
+          placeholder={meta.placeholder}
+          onFocus={onOpen}
+          onChange={(e) => onTyping(e.target.value)}
+          onBlur={() => setTimeout(onClose, 120)}
+        />
+        {isOpen && suggestions.length > 0 && (
+          <div className="search-suggestions">
+            {suggestions.map((option) => (
+              <div
+                key={option.id}
+                className="search-suggestion-item"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onSelect(option);
+                }}
+              >
+                {option.label}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  );
+};
 
 export const CalculatorView: React.FC = () => {
-  const [cpu, setCpu] = useState<string>('');
-  const [gpu, setGpu] = useState<string>('');
-  const [resolution, setResolution] = useState<string>('');
+  const [selected, setSelected] = useState<Record<FieldKey, string>>({ cpu: '', gpu: '', resolution: '' });
+  const [text, setText] = useState<Record<FieldKey, string>>({ cpu: '', gpu: '', resolution: '' });
+  const [openField, setOpenField] = useState<FieldKey | null>(null);
   const [result, setResult] = useState<BottleneckResult | null>(null);
 
-  const canGenerate = cpu !== '' && gpu !== '' && resolution !== '';
+  const canGenerate = selected.cpu !== '' && selected.gpu !== '' && selected.resolution !== '';
+
+  const handleTyping = (field: FieldKey, value: string) => {
+    setText((prev) => ({ ...prev, [field]: value }));
+    setOpenField(field);
+    if (value.trim() === '') {
+      setSelected((prev) => ({ ...prev, [field]: '' }));
+      return;
+    }
+    const match = OPTIONS[field].find((o) => o.label.toLowerCase() === value.toLowerCase());
+    if (match) setSelected((prev) => ({ ...prev, [field]: match.id }));
+  };
+
+  const handleSelect = (field: FieldKey, option: PartOption) => {
+    setSelected((prev) => ({ ...prev, [field]: option.id }));
+    setText((prev) => ({ ...prev, [field]: option.label }));
+    setOpenField(null);
+  };
 
   const handleGenerate = () => {
-    // placeholder calculation — swap for real logic / API call
     setResult(SAMPLE_RESULT);
   };
 
   const handleClear = () => {
-    setCpu('');
-    setGpu('');
-    setResolution('');
+    setSelected({ cpu: '', gpu: '', resolution: '' });
+    setText({ cpu: '', gpu: '', resolution: '' });
+    setOpenField(null);
     setResult(null);
   };
 
@@ -107,7 +163,6 @@ export const CalculatorView: React.FC = () => {
       </section>
 
       <div className="calculator-layout">
-        {/* ---------------- Left column ---------------- */}
         <div className="calculator-col">
           <div className="info-card">
             <h2 className="card-title">Check Laptop Specs</h2>
@@ -123,35 +178,18 @@ export const CalculatorView: React.FC = () => {
           <div className="info-card">
             <h2 className="card-title">Choose your parts</h2>
 
-            <label className="field-label">CPU</label>
-            <select className="select-input" value={cpu} onChange={(e) => setCpu(e.target.value)}>
-              <option value="">Search CPU</option>
-              {CPU_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-
-            <label className="field-label">GPU</label>
-            <select className="select-input" value={gpu} onChange={(e) => setGpu(e.target.value)}>
-              <option value="">Search GPU</option>
-              {GPU_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-
-            <label className="field-label">Resolution</label>
-            <select className="select-input" value={resolution} onChange={(e) => setResolution(e.target.value)}>
-              <option value="">Search Resolution</option>
-              {RESOLUTION_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+            {(['cpu', 'gpu', 'resolution'] as FieldKey[]).map((field) => (
+              <SearchSelect
+                key={field}
+                field={field}
+                value={text[field]}
+                isOpen={openField === field}
+                onOpen={() => setOpenField(field)}
+                onClose={() => setOpenField((prev) => (prev === field ? null : prev))}
+                onTyping={(value) => handleTyping(field, value)}
+                onSelect={(option) => handleSelect(field, option)}
+              />
+            ))}
 
             <button className="btn btn-primary full-width" onClick={handleGenerate} disabled={!canGenerate}>
               Check Bottleneck
@@ -162,7 +200,6 @@ export const CalculatorView: React.FC = () => {
           </div>
         </div>
 
-        {/* ---------------- Right column ---------------- */}
         <div className="calculator-col">
           <div className="info-card">
             <h2 className="card-title">Results Breakdown</h2>
@@ -240,7 +277,6 @@ export const CalculatorView: React.FC = () => {
           color: #FFFFFF;
           box-sizing: border-box;
           padding: 0 64px 96px;
-          /* background-image/size/position/repeat/attachment removed from here */
         }
 
         .calculator-view::before {
@@ -273,7 +309,7 @@ export const CalculatorView: React.FC = () => {
 
         .calculator-layout {
           display: grid;
-          grid-template-columns: 30% 70%;   /* now this */
+          grid-template-columns: 30% 70%;
           gap: 24px;
           align-items: start;
         }
@@ -318,16 +354,50 @@ export const CalculatorView: React.FC = () => {
           margin: 20px 0 8px;
         }
 
-        .select-input {
+        .search-select-wrap {
+          position: relative;
+        }
+
+        .search-select {
           width: 100%;
           font-size: var(--fs-md);
           font-weight: var(--fw-regular);
           padding: 12px 16px;
           border-radius: 10px;
           border: 1px solid var(--border-soft);
-          background: rgba(255, 255, 255, 0.03);
+          background: #0B0714;
           color: var(--text);
-          appearance: none;
+          box-sizing: border-box;
+          font-family: inherit;
+        }
+
+        .search-select::placeholder {
+          color: var(--text-faint);
+        }
+
+        .search-suggestions {
+          position: absolute;
+          top: calc(100% + 6px);
+          left: 0;
+          right: 0;
+          background: #0B0714;
+          border: 1px solid var(--border-soft);
+          border-radius: 10px;
+          max-height: 240px;
+          overflow-y: auto;
+          z-index: 20;
+          box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+        }
+
+        .search-suggestion-item {
+          padding: 12px 14px;
+          font-size: var(--fs-md);
+          color: var(--text);
+          cursor: pointer;
+        }
+
+        .search-suggestion-item:hover {
+          background: rgba(255, 255, 255, 0.06);
         }
 
         .btn {
@@ -360,8 +430,6 @@ export const CalculatorView: React.FC = () => {
           color: var(--text);
           margin-top: 12px;
         }
-
-        /* ---------------- Results breakdown legend ---------------- */
 
         .legend-list {
           list-style: none;
@@ -401,8 +469,6 @@ export const CalculatorView: React.FC = () => {
         .legend-dot.tier-good { background: var(--tier-good); }
         .legend-dot.tier-noticeable { background: var(--tier-noticeable); }
         .legend-dot.tier-poor { background: var(--tier-poor); }
-
-        /* ---------------- Result card ---------------- */
 
         .result-card {
           flex: 1;
@@ -468,7 +534,7 @@ export const CalculatorView: React.FC = () => {
         }
 
         .ai-explanation {
-          font-size: var(--fs-md);   /* was var(--fs-sm) */
+          font-size: var(--fs-md);
           font-weight: var(--fw-regular);
           color: var(--text-dim);
           border-left: 2px solid #4C6EF5;

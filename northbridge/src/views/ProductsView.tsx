@@ -21,17 +21,11 @@ const CATEGORIES: Array<Product['category'] | 'All'> = [
 
 const formatPrice = (value: number): string => `₱${value.toFixed(2)}`;
 
-// Product model has no explicit "subtitle" field, so we pull the first two
-// spec values to build a short line under the name, mirroring the mockup
-// (e.g. "4.7GHz 6-Core · Socket AM5").
 const primarySpecLine = (product: Product): string => {
   const entries = Object.entries(product.specs);
   return entries.slice(0, 2).map(([, value]) => value).join(' · ');
 };
 
-// ProductModel has no `brand` field, so we pull it off the front of `name`.
-// Multi-word brands are listed here (longest first) so "Lian Li" and
-// "G.Skill" aren't cut down to "Lian" or "G.Skill" becoming split oddly.
 const KNOWN_BRANDS = [
   'Lian Li',
   'G.Skill',
@@ -53,30 +47,23 @@ const getBrand = (name: string): string => {
   return match ?? name.split(' ')[0];
 };
 
-// Strip the brand back off the name for display, since it's already
-// shown separately in the "Brand - Category" line above it.
 const getModelName = (name: string, brand: string): string =>
   name.startsWith(brand) ? name.slice(brand.length).trim() : name;
 
-// ProductModel has no stock data yet. Until that's added, derive a stable
-// placeholder count from the product id so each item is consistent across
-// renders instead of using a hardcoded number.
 const getStockCount = (id: string): number => {
   let hash = 0;
   for (let i = 0; i < id.length; i += 1) {
     hash = (hash * 31 + id.charCodeAt(i)) % 30;
   }
-  return hash + 1; // 1-30
+  return hash + 1;
 };
 
-// 11+ just reads "in stock". 10 and below counts down and shifts color:
-// red at 1 stock, easing toward amber as it approaches 10.
 const getStockDisplay = (stockCount: number): { label: string; color: string } => {
   if (stockCount > 10) {
     return { label: 'in stock', color: 'rgba(255, 255, 255, 0.5)' };
   }
-  const t = (stockCount - 1) / 9; // 0 at 1 stock left, 1 at 10 stocks left
-  const hue = 45 * t; // 0 = red, 45 = amber
+  const t = (stockCount - 1) / 9;
+  const hue = 45 * t;
   return {
     label: `${stockCount} stock${stockCount === 1 ? '' : 's'} left`,
     color: `hsl(${hue}, 85%, 58%)`,
@@ -108,7 +95,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) =
 
   const handleBookmarkClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    // TODO: wire up actual bookmark/save logic here
   };
 
   return (
@@ -264,14 +250,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) =
       })()}
 
       <style>{`
-         .products-view {
+        .products-view {
           position: relative;
           width: 100%;
           min-height: 100vh;
           color: #FFFFFF;
           box-sizing: border-box;
           padding: 0 64px 96px;
-          /* background-image/size/position/repeat/attachment removed from here */
         }
 
         .products-view::before {
@@ -291,7 +276,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) =
         .page-title {
           font-size: 64px;
           font-weight: 700;
-          margin: 0 0 12px;
+          margin: 30px 0 12px;
         }
 
         .page-desc {
@@ -381,7 +366,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) =
 
         .products-grid {
           display: grid;
-          grid-template-columns: repeat(4, 1fr);
+          grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
           gap: 20px;
         }
 
@@ -474,8 +459,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) =
           display: flex;
           align-items: baseline;
           justify-content: space-between;
-          border-top: none;
-          box-shadow: none;
         }
 
         .product-price {
@@ -571,7 +554,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) =
           align-items: flex-start;
           justify-content: space-between;
           margin-bottom: 20px;
-          border-top: none;
         }
 
         .modal-price {
@@ -643,18 +625,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) =
           color: #FFFFFF;
         }
 
-        @media (max-width: 1080px) {
-          .products-grid {
-            grid-template-columns: repeat(2, 1fr);
-          }
-        }
-
         @media (max-width: 640px) {
           .products-view {
             padding: 40px 20px 64px;
-          }
-          .products-grid {
-            grid-template-columns: 1fr;
           }
         }
       `}</style>
