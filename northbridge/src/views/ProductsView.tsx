@@ -1,11 +1,17 @@
 import React, { useState } from 'react';
 import type { Product } from '../models/ProductModel';
 import { MOCK_PRODUCTS } from '../models/ProductModel';
+import type { PageId } from '../models/NavigationModel';
+import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
+import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import bgImage from '../assets/main bg.png';
 import bookmarkIcon from '../assets/bookmark.svg';
 
 interface ProductsViewProps {
   onSelectProduct?: (category: string, product: Product) => void;
+  authVM: ReturnType<typeof useAuthViewModel>;
+  navigateTo: (page: PageId) => void;
+  savedItemsVM: ReturnType<typeof useSavedItemsViewModel>;
 }
 
 const CATEGORIES: Array<Product['category'] | 'All'> = [
@@ -70,7 +76,7 @@ const getStockDisplay = (stockCount: number): { label: string; color: string } =
   };
 };
 
-export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) => {
+export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, authVM, navigateTo, savedItemsVM }) => {
   const [activeCategory, setActiveCategory] = useState<Product['category'] | 'All'>('All');
   const [query, setQuery] = useState('');
   const [sortAsc, setSortAsc] = useState(true);
@@ -93,8 +99,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) =
     closeModal();
   };
 
-  const handleBookmarkClick = (e: React.MouseEvent) => {
+  const handleBookmarkClick = (e: React.MouseEvent, productId: string) => {
     e.stopPropagation();
+    if (!authVM.isLoggedIn) {
+      navigateTo('login');
+      return;
+    }
+    savedItemsVM.toggleSavedProduct(productId);
   };
 
   return (
@@ -157,9 +168,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) =
                 </span>
                 <button
                   type="button"
-                  className="bookmark-btn"
-                  onClick={handleBookmarkClick}
-                  aria-label="Save product"
+                  className={`bookmark-btn ${savedItemsVM.savedProductIds.has(product.id) ? 'bookmark-active' : ''}`}
+                  onClick={(e) => handleBookmarkClick(e, product.id)}
+                  aria-label={savedItemsVM.savedProductIds.has(product.id) ? 'Remove from saved products' : 'Save product'}
                 >
                   <img src={bookmarkIcon} alt="" className="bookmark-svg" />
                 </button>
@@ -215,9 +226,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) =
                 </div>
                 <button
                   type="button"
-                  className="bookmark-btn"
-                  onClick={handleBookmarkClick}
-                  aria-label="Save product"
+                  className={`bookmark-btn ${savedItemsVM.savedProductIds.has(selectedProduct.id) ? 'bookmark-active' : ''}`}
+                  onClick={(e) => handleBookmarkClick(e, selectedProduct.id)}
+                  aria-label={savedItemsVM.savedProductIds.has(selectedProduct.id) ? 'Remove from saved products' : 'Save product'}
                 >
                   <img src={bookmarkIcon} alt="" className="bookmark-svg" />
                 </button>
@@ -434,6 +445,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct }) =
 
         .bookmark-btn:hover {
           background: rgba(255, 255, 255, 0.08);
+        }
+
+        .bookmark-btn.bookmark-active {
+          background: rgba(111, 184, 255, 0.15);
+        }
+
+        .bookmark-btn.bookmark-active .bookmark-svg {
+          filter: invert(62%) sepia(89%) saturate(1000%) hue-rotate(180deg) brightness(103%);
         }
 
         .bookmark-svg {

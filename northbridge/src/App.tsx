@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useNavigationViewModel } from './viewmodels/useNavigationViewModel';
 import { useBuilderViewModel } from './viewmodels/useBuilderViewModel';
 import { useAuthViewModel } from './viewmodels/useAuthViewModel';
+import { useSavedItemsViewModel } from './viewmodels/useSavedItemsViewModel';
 import { Topbar } from './views/components/Topbar';
 import { Footer } from './views/components/Footer';
 import { HomeView } from './views/HomeView';
@@ -14,6 +15,7 @@ import { SignupView } from './views/SignupView';
 import { ForgotPasswordView } from './views/ForgotPasswordView';
 import { VerifyOtpView } from './views/VerifyOtpView';
 import { CompleteProfileView } from './views/CompleteProfileView';
+import { ProfileView } from './views/ProfileView';
 import { AdminDashboard } from './views/admin/AdminDashboard';
 import { AdminProducts } from './views/admin/AdminProducts';
 import { AdminBuilder } from './views/admin/AdminBuilder';
@@ -31,6 +33,7 @@ const AUTH_ENTRY_PAGES = ['login', 'signup', 'forgot-password'] as const;
 function App() {
   const navigationVM = useNavigationViewModel();
   const authVM = useAuthViewModel();
+  const savedItemsVM = useSavedItemsViewModel(authVM.user?.id);
 
   // We initialize the builder view model here so that both products and builder can share it
   // (e.g. adding a product from catalog directly updates the current build)
@@ -67,7 +70,14 @@ function App() {
       case 'builder':
         return <BuilderView builderVM={builderVM} />;
       case 'products':
-        return <ProductsView onSelectProduct={builderVM.selectPart} />;
+        return (
+          <ProductsView
+            onSelectProduct={builderVM.selectPart}
+            authVM={authVM}
+            navigateTo={navigationVM.navigateTo}
+            savedItemsVM={savedItemsVM}
+          />
+        );
       case 'calculator':
         return <CalculatorView />;
       case 'builds':
@@ -75,6 +85,8 @@ function App() {
           <BuildsView
             navigateTo={navigationVM.navigateTo}
             onRefreshBuilderState={builderVM.clearBuild}
+            authVM={authVM}
+            savedItemsVM={savedItemsVM}
           />
         );
       case 'login':
@@ -87,6 +99,17 @@ function App() {
         return <VerifyOtpView authVM={authVM} navigateTo={navigationVM.navigateTo} />;
       case 'complete-profile':
         return <CompleteProfileView authVM={authVM} navigateTo={navigationVM.navigateTo} />;
+      case 'profile':
+        return authVM.isLoggedIn
+          ? (
+            <ProfileView
+              authVM={authVM}
+              navigateTo={navigationVM.navigateTo}
+              savedItemsVM={savedItemsVM}
+              builderVM={builderVM}
+            />
+          )
+          : <LoginView authVM={authVM} navigateTo={navigationVM.navigateTo} />;
       case 'admin-dashboard':
         return authVM.isAdmin
           ? <AdminDashboard navigateTo={navigationVM.navigateTo} authVM={authVM} />

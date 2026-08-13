@@ -45,6 +45,15 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     setBuildName('My Custom Build');
   };
 
+  // Used by the Profile page's "Load into Builder" action on a saved build -
+  // sets state directly rather than going through localStorage, since this
+  // view model only reads localStorage once on mount (lazy useState
+  // initializer) and doesn't listen for storage events.
+  const loadParts = (parts: Record<string, Product | null>, name?: string) => {
+    setSelectedParts(parts);
+    if (name) setBuildName(name);
+  };
+
   const totalPrice = Object.values(selectedParts).reduce((sum, product) => {
     return sum + (product ? product.price : 0);
   }, 0);
@@ -104,6 +113,7 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     selectPart,
     removePart,
     clearBuild,
+    loadParts,
     totalPrice,
     compatibilities,
     saveBuild

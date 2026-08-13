@@ -19,6 +19,8 @@ export const Topbar: React.FC<TopbarProps> = ({
     (authVM.user?.user_metadata?.first_name as string | undefined) ||
     authVM.user?.email?.split('@')[0] ||
     'Account';
+  const lastName = (authVM.user?.user_metadata?.last_name as string | undefined) ?? '';
+  const initials = `${firstName[0] ?? ''}${lastName[0] ?? ''}`.toUpperCase() || '?';
 
   return (
     <>
@@ -48,7 +50,15 @@ export const Topbar: React.FC<TopbarProps> = ({
 
           {authVM.isLoggedIn ? (
             <div className="topbar-account">
-              <span className="account-name">{firstName}</span>
+              <button
+                type="button"
+                className="account-link"
+                onClick={() => navigateTo('profile')}
+                aria-label="Open your profile"
+              >
+                <span className="account-avatar">{initials}</span>
+                <span className="account-name">{firstName}</span>
+              </button>
               {authVM.isAdmin && (
                 <button className="admin-link" onClick={() => navigateTo('admin-dashboard')}>Admin</button>
               )}
@@ -185,6 +195,36 @@ export const Topbar: React.FC<TopbarProps> = ({
           display: flex;
           align-items: center;
           gap: 14px;
+        }
+
+        .account-link {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          background: transparent;
+          border: none;
+          padding: 4px 8px 4px 4px;
+          border-radius: 999px;
+          cursor: pointer;
+          transition: background 0.2s ease;
+        }
+
+        .account-link:hover {
+          background: rgba(255, 255, 255, 0.06);
+        }
+
+        .account-avatar {
+          width: 28px;
+          height: 28px;
+          border-radius: 50%;
+          background: linear-gradient(135deg, #1200B7, #5E2B4F);
+          color: #FFFFFF;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 11px;
+          font-weight: 700;
+          flex-shrink: 0;
         }
 
         .account-name {
