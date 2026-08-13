@@ -6,9 +6,6 @@ import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import { useBuildsViewModel } from '../viewmodels/useBuildsViewModel';
 import { MOCK_PRODUCTS } from '../models/ProductModel';
 import { INITIAL_COMMUNITY_BUILDS } from '../models/BuildModel';
-import { PASSWORD_REQUIREMENTS, isValidPassword } from '../lib/authValidation';
-import { PasswordInput } from './components/PasswordInput';
-import { RequirementChecklist } from './components/RequirementChecklist';
 import { authViewStyles } from './components/AuthShared';
 import bgImage from '../assets/main bg.png';
 
@@ -44,13 +41,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
 
-  const [showPasswordPanel, setShowPasswordPanel] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [passwordSaving, setPasswordSaving] = useState(false);
-  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
+  const [sendingResetCode, setSendingResetCode] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   const initials =
     `${firstName[0] ?? ''}${lastName[0] ?? ''}`.toUpperCase() ||
@@ -60,7 +52,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
 
   const savedItemsCount = savedItemsVM.savedProductIds.size + savedItemsVM.savedBuildIds.size;
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     setProfileMessage(null);
     setSavingProfile(true);
@@ -69,40 +61,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
     setProfileMessage(ok ? 'Saved.' : (authVM.authError ?? 'Something went wrong. Try again.'));
   };
 
-  const handleSavePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPasswordError(null);
-    setPasswordMessage(null);
-
-    if (!isValidPassword(newPassword)) {
-      setPasswordError('New password does not meet all requirements below.');
-      return;
-    }
-    if (newPassword !== confirmNewPassword) {
-      setPasswordError('New passwords do not match.');
-      return;
-    }
-
-    setPasswordSaving(true);
-    // Supabase's updateUser({ password }) doesn't check the caller's current
-    // password on its own - re-authenticate with it first so "Current
-    // Password" in this form actually gates the change, not just a label.
-    const verified = await authVM.logIn(email, currentPassword);
-    if (!verified) {
-      setPasswordSaving(false);
-      setPasswordError('Current password is incorrect.');
-      return;
-    }
-    const ok = await authVM.updatePassword(newPassword);
-    setPasswordSaving(false);
+  // Routes through the same email-OTP reset flow as "Forgot password?" on the
+  // login page, rather than a change-password form living directly on this
+  // page - proving control of the inbox is a stronger check than asking for
+  // the current password back, and it reuses an already-battle-tested flow
+  // instead of a second, parallel one.
+  const handleChangePasswordClick = async () => {
+    setResetError(null);
+    setSendingResetCode(true);
+    const ok = await authVM.requestPasswordReset(email);
+    setSendingResetCode(false);
     if (ok) {
-      setPasswordMessage('Password updated.');
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmNewPassword('');
-      setShowPasswordPanel(false);
+      navigateTo('verify-otp');
     } else {
-      setPasswordError(authVM.authError ?? 'Something went wrong. Try again.');
+      setResetError(authVM.authError ?? 'Something went wrong. Try again.');
     }
   };
 
@@ -231,51 +203,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
                   <button
                     type="button"
                     className="btn btn-ghost"
-                    onClick={() => setShowPasswordPanel((v) => !v)}
+                    onClick={handleChangePasswordClick}
+                    disabled={sendingResetCode}
                   >
-                    Change Password
+                    {sendingResetCode ? 'Sending code...' : 'Change Password'}
                   </button>
                   <button type="submit" className="btn btn-primary" disabled={savingProfile}>
                     {savingProfile ? 'Saving...' : 'Save Changes'}
                   </button>
                 </div>
+
+                {resetError && <p className="auth-error">{resetError}</p>}
+                <p className="password-hint">
+                  We'll email a verification code to {email} to confirm it's you before you can set a new password.
+                </p>
               </form>
-
-              {showPasswordPanel && (
-                <form className="account-card" onSubmit={handleSavePassword}>
-                  <label className="auth-label" htmlFor="profile-current-password">Current Password</label>
-                  <PasswordInput
-                    id="profile-current-password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    required
-                  />
-
-                  <label className="auth-label" htmlFor="profile-new-password">New Password</label>
-                  <PasswordInput
-                    id="profile-new-password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                  />
-                  <RequirementChecklist value={newPassword} requirements={PASSWORD_REQUIREMENTS} />
-
-                  <label className="auth-label" htmlFor="profile-confirm-new-password">Confirm New Password</label>
-                  <PasswordInput
-                    id="profile-confirm-new-password"
-                    value={confirmNewPassword}
-                    onChange={(e) => setConfirmNewPassword(e.target.value)}
-                    required
-                  />
-
-                  {passwordError && <p className="auth-error">{passwordError}</p>}
-                  {passwordMessage && <p className="field-message">{passwordMessage}</p>}
-
-                  <button type="submit" className="btn btn-primary" disabled={passwordSaving}>
-                    {passwordSaving ? 'Saving...' : 'Save Changes'}
-                  </button>
-                </form>
-              )}
             </div>
           )}
 
@@ -552,6 +494,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
           color: #4ADE80;
           font-size: 13px;
           margin: -8px 0 16px;
+        }
+
+        .password-hint {
+          font-size: 12px;
+          font-weight: 400;
+          color: rgba(255, 255, 255, 0.4);
+          margin: 12px 0 0;
         }
 
         .btn {
