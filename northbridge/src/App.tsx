@@ -3,6 +3,7 @@ import { useNavigationViewModel } from './viewmodels/useNavigationViewModel';
 import { useBuilderViewModel } from './viewmodels/useBuilderViewModel';
 import { useAuthViewModel } from './viewmodels/useAuthViewModel';
 import { Topbar } from './views/components/Topbar';
+import { Footer } from './views/components/Footer';
 import { HomeView } from './views/HomeView';
 import { ProductsView } from './views/ProductsView';
 import { BuilderView } from './views/BuilderView';
@@ -127,6 +128,7 @@ function App() {
       <main className="main-content">
         {renderActiveView()}
       </main>
+      {!isAdminRoute && <Footer navigateTo={navigationVM.navigateTo} />}
 
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
