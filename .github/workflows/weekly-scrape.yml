@@ -1,0 +1,40 @@
+name: Weekly compatibility data scrape
+
+on:
+  schedule:
+    # Every Sunday at 18:00 UTC. Kept weekly (not daily) deliberately -
+    # nanoreview.net/Wikipedia are fine with occasional traffic, but the
+    # earlier research for this pipeline saw topcpu.net rate-limit/block on
+    # every attempt, so keeping request volume low across all sources is a
+    # conscious choice, not an oversight.
+    - cron: '0 18 * * 0'
+  workflow_dispatch: {}
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: northbridge
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: northbridge/package-lock.json
+
+      - run: npm ci
+
+      - name: Chipset/socket ontology (Wikipedia)
+        run: node scripts/scrape/ontology.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      - name: CPU/GPU benchmark scores (nanoreview.net)
+        run: node scripts/scrape/benchmarks.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
