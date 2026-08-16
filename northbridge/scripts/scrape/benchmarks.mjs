@@ -47,14 +47,27 @@ const SOURCES = [
 ];
 
 async function curlGet(url) {
-  const { stdout } = await execFileAsync('curl', ['-s', '-A', USER_AGENT, '--max-time', '20', url], {
+  const { stdout } = await execFileAsync('curl', ['-sL', '-A', USER_AGENT, '--max-time', '20', url], {
     maxBuffer: 20 * 1024 * 1024,
   });
   return stdout;
 }
 
+// Common tells that curl got a bot-challenge/block page instead of the real
+// page - not exhaustive, just enough to turn "0 entries, no idea why" into
+// an actionable log line instead of silent guessing.
+function detectBlockSignal(html) {
+  const lower = html.toLowerCase();
+  if (lower.includes('just a moment') || lower.includes('cf-browser-verification')) return 'Cloudflare challenge page';
+  if (lower.includes('captcha')) return 'CAPTCHA page';
+  if (lower.includes('attention required')) return 'Cloudflare "Attention Required" page';
+  if (lower.includes('access denied') || lower.includes('403 forbidden')) return '403/access-denied page';
+  return null;
+}
+
 async function fetchRankingList(source) {
   const html = await curlGet(source.url);
+  console.log(`[benchmarks] ${source.url} -> ${html.length} bytes`);
   if (!html || html.length < 500) {
     throw new Error(`${source.url} returned suspiciously little content (${html.length} bytes) - likely blocked`);
   }
@@ -75,6 +88,15 @@ async function fetchRankingList(source) {
 
     entries.push({ name, score });
   });
+
+  if (entries.length === 0) {
+    const blockSignal = detectBlockSignal(html);
+    console.warn(
+      `[benchmarks] parsed 0 entries from ${source.url} - ` +
+        (blockSignal ? `looks like a ${blockSignal}, not the real ranking page.` : 'page fetched fine but table.table-list markup wasn\'t found (site may have changed layout).') +
+        ` First 300 chars: ${html.slice(0, 300).replace(/\s+/g, ' ')}`
+    );
+  }
 
   return entries;
 }
