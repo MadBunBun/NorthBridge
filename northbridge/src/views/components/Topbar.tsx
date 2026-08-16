@@ -21,6 +21,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     'Account';
   const lastName = (authVM.user?.user_metadata?.last_name as string | undefined) ?? '';
   const initials = `${firstName[0] ?? ''}${lastName[0] ?? ''}`.toUpperCase() || '?';
+  const avatarUrl = authVM.user?.user_metadata?.avatar_url as string | undefined;
 
   return (
     <>
@@ -56,7 +57,12 @@ export const Topbar: React.FC<TopbarProps> = ({
                 onClick={() => navigateTo('profile')}
                 aria-label="Open your profile"
               >
-                <span className="account-avatar">{initials}</span>
+                <span
+                  className="account-avatar"
+                  style={avatarUrl ? { backgroundImage: `url(${avatarUrl})` } : undefined}
+                >
+                  {!avatarUrl && initials}
+                </span>
                 <span className="account-name">{firstName}</span>
               </button>
               {authVM.isAdmin && (
@@ -218,6 +224,8 @@ export const Topbar: React.FC<TopbarProps> = ({
           height: 28px;
           border-radius: 50%;
           background: linear-gradient(135deg, #1200B7, #5E2B4F);
+          background-size: cover;
+          background-position: center;
           color: #FFFFFF;
           display: flex;
           align-items: center;

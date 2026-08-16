@@ -22,6 +22,11 @@ const getAuthErrorMessage = (error: AuthError): string =>
 // exposes, and that's the full integration; there's no manual JWT handling.
 type UserRole = 'user' | 'admin';
 
+// Enforced client-side (fails fast, no wasted upload) and mirrored by the
+// `avatars` bucket's file_size_limit in supabase/migrations/20260814_avatar_storage.sql
+// (fails safe, since anyone hitting the Storage API directly skips this check).
+export const MAX_AVATAR_BYTES = 15 * 1024 * 1024;
+
 export function useAuthViewModel() {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
@@ -195,6 +200,45 @@ export function useAuthViewModel() {
     return true;
   };
 
+  // One object per user at a fixed, extension-less path (`{uid}/avatar`) so a
+  // re-upload overwrites in place via upsert rather than accumulating orphaned
+  // files under the old extension - keeps per-user storage at exactly one
+  // image. The bucket is public, so the returned URL is directly usable as an
+  // <img src>; a cache-busting query param is appended since the path itself
+  // never changes across re-uploads and browsers would otherwise keep
+  // serving the old cached image.
+  const uploadAvatar = async (file: File) => {
+    setAuthError(null);
+    if (!user) {
+      setAuthError('You must be logged in to update your profile picture.');
+      return false;
+    }
+    if (!file.type.startsWith('image/')) {
+      setAuthError('Please choose an image file.');
+      return false;
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      setAuthError('That image is too large. Please choose a file under 15 MB.');
+      return false;
+    }
+    const path = `${user.id}/avatar`;
+    const { error: uploadError } = await supabase.storage
+      .from('avatars')
+      .upload(path, file, { upsert: true, contentType: file.type });
+    if (uploadError) {
+      setAuthError(uploadError.message);
+      return false;
+    }
+    const { data } = supabase.storage.from('avatars').getPublicUrl(path);
+    const avatarUrl = `${data.publicUrl}?t=${Date.now()}`;
+    const { error } = await supabase.auth.updateUser({ data: { avatar_url: avatarUrl } });
+    if (error) {
+      setAuthError(getAuthErrorMessage(error));
+      return false;
+    }
+    return true;
+  };
+
   const signOut = async () => {
     await supabase.auth.signOut();
   };
@@ -219,6 +263,7 @@ export function useAuthViewModel() {
     resendOtp,
     updatePassword,
     completeProfile,
+    uploadAvatar,
     signOut
   };
 }

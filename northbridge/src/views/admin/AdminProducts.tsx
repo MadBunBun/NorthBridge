@@ -1,6 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
 import type { PageId } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
+import { supabase } from '../../lib/supabaseClient';
 import { AdminLayout } from './AdminShared';
 import bgImage from '../../assets/main bg.png';
 
@@ -137,6 +139,254 @@ const composeWarranty = (value: string, unit: string): string => {
   return '';
 };
 
+// Distributor price-list section headers (from the client's P&L xlsx) mapped
+// to the categories this build tool actually tracks. Sections not listed here
+// (accessories, laptops, printers, etc.) are intentionally skipped on import -
+// they're not PC-build components.
+const CATEGORY_SECTION_MAP: Record<string, string> = {
+  'AMD - BOX CPU': 'CPU',
+  'AMD TRAY- CPU': 'CPU',
+  'INTEL BOX-CPU': 'CPU',
+  'INTEL TRAY-CPU': 'CPU',
+  'AMD BOARD': 'Motherboard',
+  'INTEL BOARD': 'Motherboard',
+  'DDR3 MEMORY': 'RAM',
+  'DDR4 MEMORY': 'RAM',
+  'DDR5 MEMORY': 'RAM',
+  CASE: 'Case',
+  'HIGHEND CASE': 'Case',
+  'SLIM CASE': 'Case',
+  'COOLER/FAN': 'Cooler',
+  'POWER SUPPLY': 'PSU',
+  'SSD/M.2': 'Storage',
+  'SSD/SATA': 'Storage',
+  'HARD DISK DESK': 'Storage',
+  'HDD DESKTOP': 'Storage',
+  VGA: 'GPU',
+};
+
+// CPU rows never name a manufacturer in the description ("Ryzen 5 8500G BOX
+// Processor" - no "AMD"), so brand comes from the section instead. Every
+// other category does name its brand in the description text.
+function deriveBrand(category: string, sectionName: string, description: string): string {
+  if (category === 'CPU') {
+    return sectionName.includes('INTEL') ? 'Intel' : 'AMD';
+  }
+  let text = description.replace(/^\([^)]*\)\s*/, '');
+  text = text.replace(/^\d+(\.\d+)?\s*(GB|TB|Watts?|W)\b\s*/i, '');
+  const match = text.match(/^[A-Za-z][A-Za-z0-9.-]*/);
+  return match ? match[0] : '';
+}
+
+// e.g. "... (1Year Warranty)" / "... (3Months Warranty)" -> "1 Years" / "3 Months"
+function extractWarranty(description: string): string {
+  const match = description.match(/\((\d+)\s*(day|days|month|months|year|years)\s*warranty\)/i);
+  if (match) {
+    const unitRaw = match[2].toLowerCase();
+    const unit = unitRaw.startsWith('day') ? 'Days' : unitRaw.startsWith('month') ? 'Months' : 'Years';
+    return composeWarranty(match[1], unit);
+  }
+  if (/no\s*warranty/i.test(description)) return 'No Warranty';
+  return '';
+}
+
+// Pulls whatever spec values are plainly stated in the price-list description
+// text (capacity, wattage, memory speed, etc). Fields that need an external
+// reference to resolve - e.g. a motherboard's socket from its chipset code -
+// are left for a later enrichment pass, not guessed here.
+function extractSpecsForCategory(category: string, description: string, sectionName: string): ProductSpec[] {
+  const specs: ProductSpec[] = [];
+  const push = (label: string, value: string | undefined | null) => {
+    if (value) specs.push({ label, value });
+  };
+
+  switch (category) {
+    case 'PSU': {
+      const wattage = description.match(/(\d{3,4})\s*Watts?/i);
+      push('Wattage', wattage ? `${wattage[1]}W` : null);
+      const efficiency = description.match(/80\s*\+?\s*Plus\s*(Bronze|Gold|Silver|Platinum|Titanium|White)/i);
+      push('Efficiency Rating', efficiency ? `80+ ${efficiency[1]}` : null);
+      break;
+    }
+    case 'RAM': {
+      const capacity = description.match(/(\d+GB)/i);
+      push('Capacity', capacity ? capacity[1] : null);
+      const speed = description.match(/(DDR[345])[\s-]?(\d{3,5})\s*Mhz/i);
+      if (speed) {
+        push('Memory Type', speed[1].toUpperCase());
+        push('Speed', `${speed[1].toUpperCase()}-${speed[2]}`);
+      }
+      break;
+    }
+    case 'GPU': {
+      const vram = description.match(/(\d+GB)/i);
+      push('VRAM', vram ? vram[1] : null);
+      const memType = description.match(/(GDDR\d[A-Z]?X?)/i);
+      push('Memory Type', memType ? memType[1].toUpperCase() : null);
+      break;
+    }
+    case 'Storage': {
+      const capacity = description.match(/(\d+\s*(?:GB|TB))/i);
+      push('Capacity', capacity ? capacity[1].replace(/\s+/, '') : null);
+      if (sectionName.includes('M.2')) push('Interface', 'M.2 NVMe');
+      else if (sectionName.includes('SATA')) push('Interface', 'SATA');
+      break;
+    }
+    default:
+      break;
+  }
+
+  return specs;
+}
+
+interface ParsedImportRow {
+  stockCode: string;
+  descLines: string[];
+  price: number;
+  qty: number;
+}
+
+interface ImportResult {
+  products: Product[];
+  importedCount: number;
+  skippedCount: number;
+}
+
+// Walks the raw xlsx rows (as arrays-of-cells) and reconstructs products from
+// the price list's layout: a section-header row switches the active category,
+// a row with both a stock code and a price starts a new product, and a row
+// with only a description continues the previous product's wrapped text.
+function parsePriceListRows(rows: unknown[][]): ImportResult {
+  const headerIdx = rows.findIndex(
+    (r) => typeof r[0] === 'string' && r[0].trim().toLowerCase() === 'stock code'
+  );
+  const dataRows = headerIdx >= 0 ? rows.slice(headerIdx + 1) : rows;
+
+  const products: Product[] = [];
+  let skippedCount = 0;
+  let currentSection = '';
+  let currentCategory: string | null = null;
+  let current: ParsedImportRow | null = null;
+
+  const flush = () => {
+    if (!current) return;
+    if (currentCategory) {
+      const description = current.descLines.join(' ').replace(/\s+/g, ' ').trim();
+      products.push({
+        id: `import-${current.stockCode}`,
+        code: current.stockCode,
+        name: description,
+        category: currentCategory,
+        brand: deriveBrand(currentCategory, currentSection, description),
+        price: current.price,
+        stock: current.qty,
+        warranty: extractWarranty(description),
+        specs: extractSpecsForCategory(currentCategory, description, currentSection),
+      });
+    } else {
+      skippedCount += 1;
+    }
+    current = null;
+  };
+
+  for (const row of dataRows) {
+    const [a, b, c, d] = row;
+    const isSectionHeader = a != null && b == null && c == null && d == null;
+    if (isSectionHeader) {
+      flush();
+      currentSection = String(a).trim().toUpperCase();
+      currentCategory = CATEGORY_SECTION_MAP[currentSection] ?? null;
+      continue;
+    }
+    const isProductStart = a != null && c != null;
+    if (isProductStart) {
+      flush();
+      current = {
+        stockCode: String(a).trim(),
+        descLines: [String(b ?? '').trim()],
+        price: Number(c) || 0,
+        qty: Number(d) || 0,
+      };
+      continue;
+    }
+    const isContinuation = a == null && b != null;
+    if (isContinuation && current) {
+      current.descLines.push(String(b).trim());
+      continue;
+    }
+    // Blank or unrecognized row - close out whatever product was in progress.
+    flush();
+  }
+  flush();
+
+  return { products, importedCount: products.length, skippedCount };
+}
+
+// nb_pcparts row shape (Supabase). pcpart_specs is a plain text column, not
+// jsonb - the app-level convention is to JSON-serialize an envelope of
+// { specs, features } into it, since the ERD has no dedicated features
+// column either and this avoids asking for yet another schema change for one
+// optional field.
+interface PcPartRow {
+  pcpart_id: string;
+  pcpart_name: string;
+  pcpart_brand: string | null;
+  pcpart_specs: string | null;
+  pcpart_price: number;
+  pcpart_stock: number;
+  pcpart_category: string | null;
+  pcpart_code: string | null;
+  pcpart_warranty: string | null;
+  pcpart_image_url: string | null;
+}
+
+function rowToProduct(row: PcPartRow): Product {
+  let specs: ProductSpec[] = [];
+  let features: string[] | undefined;
+  try {
+    const parsed = row.pcpart_specs ? JSON.parse(row.pcpart_specs) : null;
+    if (Array.isArray(parsed)) {
+      // Defensive fallback for a bare specs array with no features envelope.
+      specs = parsed;
+    } else if (parsed && typeof parsed === 'object') {
+      if (Array.isArray(parsed.specs)) specs = parsed.specs;
+      if (Array.isArray(parsed.features) && parsed.features.length > 0) features = parsed.features;
+    }
+  } catch {
+    specs = [];
+  }
+
+  return {
+    id: row.pcpart_id,
+    code: row.pcpart_code ?? '',
+    name: row.pcpart_name,
+    category: row.pcpart_category ?? '',
+    brand: row.pcpart_brand ?? '',
+    price: row.pcpart_price,
+    stock: row.pcpart_stock,
+    warranty: row.pcpart_warranty ?? '',
+    features,
+    imageUrl: row.pcpart_image_url ?? undefined,
+    specs,
+  };
+}
+
+// Product -> upsert/insert payload. Omits pcpart_id - the database assigns
+// one on insert; edits target an existing row separately via .eq('pcpart_id', ...).
+function productToRow(product: Omit<Product, 'id'>): Omit<PcPartRow, 'pcpart_id'> {
+  return {
+    pcpart_name: product.name,
+    pcpart_brand: product.brand,
+    pcpart_specs: JSON.stringify({ specs: product.specs, features: product.features ?? [] }),
+    pcpart_price: product.price,
+    pcpart_stock: product.stock,
+    pcpart_category: product.category,
+    pcpart_code: product.code,
+    pcpart_warranty: product.warranty,
+    pcpart_image_url: product.imageUrl ?? null,
+  };
+}
+
 let customSpecIdCounter = 1;
 const nextCustomSpecId = () => `custom-spec-${customSpecIdCounter++}`;
 
@@ -160,12 +410,33 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
   const [customFeatures, setCustomFeatures] = useState<CustomFeatureRow[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
 
-  const codeCounter = useRef(1);
+  const [importing, setImporting] = useState(false);
+  const [statusBanner, setStatusBanner] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [loadingProducts, setLoadingProducts] = useState(true);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const todayLabel = useMemo(
     () => new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
     []
   );
+
+  const refresh = useCallback(async () => {
+    setLoadingProducts(true);
+    const { data, error } = await supabase.from('nb_pcparts').select('*').order('pcpart_id', { ascending: false });
+    if (error) {
+      console.error('[AdminProducts] load products failed:', error);
+      setStatusBanner({ text: `Could not load products: ${error.message}`, tone: 'error' });
+    } else {
+      setProducts((data ?? []).map((row) => rowToProduct(row as PcPartRow)));
+    }
+    setLoadingProducts(false);
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
 
   const filteredProducts = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -215,6 +486,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
     setCustomSpecs([]);
     setCustomFeatures([]);
     setImageError(null);
+    setSubmitError(null);
     setEditingId(null);
   };
 
@@ -318,7 +590,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
 
   const canSubmit = form.name.trim() !== '' && form.category !== '' && form.brand.trim() !== '';
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!canSubmit) return;
 
     const presetSpecs: ProductSpec[] = specFieldsForCategory
@@ -337,49 +609,101 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
       .filter((v) => v !== '');
     const features = featuresClean.length > 0 ? featuresClean : undefined;
 
-    if (editingId) {
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.id === editingId
-            ? {
-                ...p,
-                name: form.name.trim(),
-                category: form.category,
-                brand: form.brand.trim(),
-                price: Number(form.price) || 0,
-                stock: Number(form.stock) || 0,
-                warranty,
-                features,
-                imageUrl: form.imageUrl ?? undefined,
-                specs,
-              }
-            : p
-        )
-      );
-    } else {
-      const code = String(codeCounter.current).padStart(3, '0');
-      codeCounter.current += 1;
-      const newProduct: Product = {
-        id: `product-${Date.now()}`,
-        code,
-        name: form.name.trim(),
-        category: form.category,
-        brand: form.brand.trim(),
-        price: Number(form.price) || 0,
-        stock: Number(form.stock) || 0,
-        warranty,
-        features,
-        imageUrl: form.imageUrl ?? undefined,
-        specs,
-      };
-      setProducts((prev) => [...prev, newProduct]);
+    const editingProduct = editingId ? products.find((p) => p.id === editingId) : null;
+    // Manually-added products get a distinguishable code (distinct from the
+    // distributor's numeric stock codes from xlsx import) - generated
+    // client-side since pcpart_code is unique and there's no session-safe way
+    // to guess the next free number without a round trip.
+    const code = editingProduct ? editingProduct.code : `MANUAL-${Date.now().toString(36).toUpperCase()}`;
+
+    const payload = productToRow({
+      code,
+      name: form.name.trim(),
+      category: form.category,
+      brand: form.brand.trim(),
+      price: Number(form.price) || 0,
+      stock: Number(form.stock) || 0,
+      warranty,
+      features,
+      imageUrl: form.imageUrl ?? undefined,
+      specs,
+    });
+
+    setSubmitting(true);
+    setSubmitError(null);
+    const { error } = editingId
+      ? await supabase.from('nb_pcparts').update(payload).eq('pcpart_id', editingId)
+      : await supabase.from('nb_pcparts').insert(payload);
+    setSubmitting(false);
+
+    if (error) {
+      console.error('[AdminProducts] save product failed:', error);
+      setSubmitError(error.message);
+      return;
     }
 
+    await refresh();
     closeModal();
   };
 
-  const handleDelete = (id: string) => {
+  const handleImportClick = () => {
+    importInputRef.current?.click();
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setImporting(true);
+    setStatusBanner(null);
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: null });
+
+      const { products: parsed, importedCount, skippedCount } = parsePriceListRows(rows);
+      if (importedCount === 0) {
+        setStatusBanner({ text: 'No matching products found - check that this is the distributor price list file.', tone: 'error' });
+      } else {
+        // Upsert-by-code: re-importing an updated price list updates existing
+        // rows in place (matched on the pcpart_code unique constraint)
+        // instead of creating duplicates.
+        const { error } = await supabase
+          .from('nb_pcparts')
+          .upsert(
+            parsed.map((p) => productToRow(p)),
+            { onConflict: 'pcpart_code' }
+          );
+        if (error) {
+          console.error('[AdminProducts] import failed:', error);
+          setStatusBanner({ text: `Import failed: ${error.message}`, tone: 'error' });
+        } else {
+          await refresh();
+          setStatusBanner({
+            text:
+              `Imported ${importedCount} product${importedCount === 1 ? '' : 's'}` +
+              (skippedCount > 0 ? ` (${skippedCount} row${skippedCount === 1 ? '' : 's'} skipped - not a tracked build category).` : '.'),
+            tone: 'info',
+          });
+        }
+      }
+    } catch {
+      setStatusBanner({ text: 'Could not read that file - make sure it’s a valid .xlsx price list.', tone: 'error' });
+    } finally {
+      setImporting(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleDelete = async (id: string) => {
     if (!window.confirm('Delete this product? This cannot be undone.')) return;
+    const { error } = await supabase.from('nb_pcparts').delete().eq('pcpart_id', id);
+    if (error) {
+      console.error('[AdminProducts] delete failed:', error);
+      setStatusBanner({ text: `Could not delete product: ${error.message}`, tone: 'error' });
+      return;
+    }
     setProducts((prev) => prev.filter((p) => p.id !== id));
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -434,15 +758,31 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
             </select>
           </div>
 
-          <button type="button" className="btn-import">
+          <input
+            type="file"
+            accept=".xlsx,.xls"
+            ref={importInputRef}
+            onChange={handleImportFile}
+            hidden
+          />
+          <button type="button" className="btn-import" onClick={handleImportClick} disabled={importing}>
             <UploadIcon />
-            Import Product File
+            {importing ? 'Importing…' : 'Import Product File'}
           </button>
 
           <button type="button" className="btn-add" onClick={openAddModal}>
             + Add Products
           </button>
         </div>
+
+        {statusBanner && (
+          <div className={`import-summary${statusBanner.tone === 'error' ? ' import-summary-error' : ''}`} role="status">
+            <span>{statusBanner.text}</span>
+            <button type="button" className="import-summary-close" onClick={() => setStatusBanner(null)} aria-label="Dismiss">
+              ×
+            </button>
+          </div>
+        )}
 
         <div className="products-table">
           <div className="products-table-head">
@@ -498,11 +838,13 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
             </div>
           ))}
 
-          {filteredProducts.length === 0 && products.length === 0 && (
+          {loadingProducts && <p className="empty-state">Loading products…</p>}
+
+          {!loadingProducts && filteredProducts.length === 0 && products.length === 0 && (
             <p className="empty-state">No products yet. Add your first product to get started.</p>
           )}
 
-          {filteredProducts.length === 0 && products.length > 0 && (
+          {!loadingProducts && filteredProducts.length === 0 && products.length > 0 && (
             <p className="empty-state">No products match that search.</p>
           )}
         </div>
@@ -704,12 +1046,14 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
                 </button>
               </div>
 
+              {submitError && <p className="form-error">{submitError}</p>}
+
               <div className="modal-actions">
                 <button type="button" className="btn btn-ghost" onClick={closeModal}>
                   Cancel
                 </button>
-                <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={!canSubmit}>
-                  {editingId ? 'Save changes' : 'Add Product'}
+                <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={!canSubmit || submitting}>
+                  {submitting ? 'Saving…' : editingId ? 'Save changes' : 'Add Product'}
                 </button>
               </div>
             </div>
@@ -766,6 +1110,47 @@ const adminProductsStyles = `
 
   .btn-import:hover {
     background: rgba(255, 255, 255, 0.1);
+  }
+
+  .btn-import:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .import-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: rgba(111, 184, 255, 0.1);
+    border: 1px solid rgba(111, 184, 255, 0.35);
+    color: #6FB8FF;
+    border-radius: 12px;
+    padding: 12px 18px;
+    font-size: 13px;
+    margin-bottom: 20px;
+  }
+
+  .import-summary-error {
+    background: rgba(255, 107, 107, 0.1);
+    border-color: rgba(255, 107, 107, 0.35);
+    color: #FF6B6B;
+  }
+
+  .import-summary-close {
+    background: transparent;
+    border: none;
+    color: inherit;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .form-error {
+    color: #FF6B6B;
+    font-size: 13px;
+    margin: 4px 0 0;
   }
 
   .toolbar-row {

@@ -1,0 +1,165 @@
+// Weekly chipset -> socket/memory-type enrichment for nb_pcparts Motherboard
+// rows. Fills in Socket/Memory Type entries in pcpart_specs (the app-level
+// JSON envelope `{ specs, features }` stored in that text column - same
+// convention AdminProducts.tsx uses) for any motherboard whose name contains
+// a recognizable chipset code.
+//
+// Source: Wikipedia socket pages (verified accessible - no bot-blocking
+// seen anywhere, unlike topcpu.net/nanoreview.net). Each socket page has a
+// chipset comparison table, but that table's *body* is a deeply nested
+// rowspan/colspan feature matrix (checked by hand: "Zen 4 support",
+// "PCIe 5.0 x16 slot", etc, row by row) that's genuinely fragile to
+// auto-parse correctly. What IS simple and robust is the table's *header
+// row* - a flat list of chipset codes with no rowspan/colspan at all - so
+// this script only scrapes that (which chipset codes exist per socket,
+// something that does change over time as new chipsets launch) and pairs it
+// with a small static socket -> memory-type fact (which does NOT change
+// once a socket has shipped, so hardcoding it here is more reliable than
+// trying to scrape it). PCIe generation per chipset is intentionally not
+// extracted in this pass - it would require parsing that fragile matrix.
+//
+// Run locally: SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node scripts/scrape/ontology.mjs
+// (or `npm run scrape:ontology` with those env vars already set).
+
+import * as cheerio from 'cheerio';
+import { supabaseAdmin } from './supabaseAdmin.mjs';
+
+const USER_AGENT =
+  'NorthBridgeThesisBot/1.0 (+https://github.com/MadBunBun/NorthBridge; educational PC-building thesis project, weekly ontology sync)';
+
+const SOCKET_PAGES = [
+  { wikiTitle: 'Socket_AM5', socket: 'AM5', memoryType: 'DDR5' },
+  { wikiTitle: 'Socket_AM4', socket: 'AM4', memoryType: 'DDR4' },
+  { wikiTitle: 'LGA_1700', socket: 'LGA1700', memoryType: 'DDR4/DDR5 (varies by board)' },
+  { wikiTitle: 'LGA_1200', socket: 'LGA1200', memoryType: 'DDR4' },
+];
+
+const CHIPSET_CODE_PATTERN = /^[A-Z]\d{3}[A-Z]?$/;
+
+async function fetchChipsetCodes(page) {
+  const res = await fetch(`https://en.wikipedia.org/wiki/${page.wikiTitle}`, {
+    headers: { 'User-Agent': USER_AGENT },
+  });
+  if (!res.ok) {
+    throw new Error(`Wikipedia ${page.wikiTitle} returned HTTP ${res.status}`);
+  }
+  const html = await res.text();
+  const $ = cheerio.load(html);
+
+  const codes = new Set();
+  // First row of the first chipset-comparison wikitable: a flat header row
+  // of chipset names, no rowspan/colspan. Cells sometimes list two codes
+  // together (e.g. "A620 / A620A").
+  $('table.wikitable').first().find('tr').first().find('th').each((_, th) => {
+    const text = $(th).text().trim();
+    if (!text) return;
+    for (const token of text.split('/')) {
+      const code = token.trim().toUpperCase();
+      if (CHIPSET_CODE_PATTERN.test(code)) codes.add(code);
+    }
+  });
+
+  return codes;
+}
+
+// Extracts a chipset-code-shaped token from a motherboard's catalog name,
+// e.g. "ASUS TUF GAMING B650-PLUS WIFI" -> "B650". Matches AMD's [A/B/X]6x0
+// convention and Intel's [B/H/Z]xx0 convention.
+function extractChipsetCode(pcpartName) {
+  const match = pcpartName.toUpperCase().match(/\b([ABX]6[0-9]0E?|[BHZ][0-9]{2}0)\b/);
+  return match ? match[1] : null;
+}
+
+function mergeSpecs(existingSpecsJson, newEntries) {
+  let envelope = { specs: [], features: [] };
+  try {
+    const parsed = existingSpecsJson ? JSON.parse(existingSpecsJson) : null;
+    if (Array.isArray(parsed)) {
+      envelope = { specs: parsed, features: [] };
+    } else if (parsed && typeof parsed === 'object') {
+      envelope = {
+        specs: Array.isArray(parsed.specs) ? parsed.specs : [],
+        features: Array.isArray(parsed.features) ? parsed.features : [],
+      };
+    }
+  } catch {
+    // Malformed existing JSON - start clean rather than fail the whole row.
+  }
+
+  const specsByLabel = new Map(envelope.specs.map((s) => [s.label, s.value]));
+  for (const entry of newEntries) {
+    specsByLabel.set(entry.label, entry.value);
+  }
+  envelope.specs = Array.from(specsByLabel, ([label, value]) => ({ label, value }));
+  return JSON.stringify(envelope);
+}
+
+async function run() {
+  // chipset code -> { socket, memoryType }
+  const chipsetLookup = new Map();
+
+  for (const page of SOCKET_PAGES) {
+    console.log(`[ontology] fetching Wikipedia: ${page.wikiTitle}`);
+    let codes;
+    try {
+      codes = await fetchChipsetCodes(page);
+    } catch (err) {
+      console.error(`[ontology] failed to fetch/parse ${page.wikiTitle}:`, err);
+      continue;
+    }
+    console.log(`[ontology] ${page.wikiTitle}: found chipsets ${Array.from(codes).join(', ') || '(none)'}`);
+    for (const code of codes) {
+      chipsetLookup.set(code, { socket: page.socket, memoryType: page.memoryType });
+    }
+  }
+
+  if (chipsetLookup.size === 0) {
+    console.error('[ontology] no chipset codes resolved from any source page - aborting without writing anything.');
+    process.exitCode = 1;
+    return;
+  }
+
+  const { data: motherboards, error } = await supabaseAdmin
+    .from('nb_pcparts')
+    .select('pcpart_id, pcpart_name, pcpart_specs')
+    .eq('pcpart_category', 'Motherboard');
+  if (error) {
+    console.error('[ontology] failed to load Motherboard rows:', error);
+    process.exitCode = 1;
+    return;
+  }
+
+  let updated = 0;
+  let unmatched = 0;
+
+  for (const row of motherboards) {
+    const code = extractChipsetCode(row.pcpart_name);
+    const fact = code ? chipsetLookup.get(code) : null;
+    if (!fact) {
+      unmatched += 1;
+      continue;
+    }
+
+    const specsJson = mergeSpecs(row.pcpart_specs, [
+      { label: 'Socket', value: fact.socket },
+      { label: 'Memory Type', value: fact.memoryType },
+    ]);
+
+    const { error: updateError } = await supabaseAdmin
+      .from('nb_pcparts')
+      .update({ pcpart_specs: specsJson })
+      .eq('pcpart_id', row.pcpart_id);
+    if (updateError) {
+      console.error(`[ontology] failed to update ${row.pcpart_id}:`, updateError);
+      continue;
+    }
+    updated += 1;
+  }
+
+  console.log(`[ontology] done - updated: ${updated}, unmatched (no recognizable chipset code): ${unmatched}`);
+}
+
+run().catch((err) => {
+  console.error('[ontology] fatal error:', err);
+  process.exitCode = 1;
+});

@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { PageId } from '../models/NavigationModel';
-import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
+import { MAX_AVATAR_BYTES, type useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import { useBuildsViewModel } from '../viewmodels/useBuildsViewModel';
@@ -43,6 +43,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
 
   const [sendingResetCode, setSendingResetCode] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+
+  const avatarUrl = (authVM.user?.user_metadata?.avatar_url as string | undefined) ?? null;
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarError(null);
+    setUploadingAvatar(true);
+    const ok = await authVM.uploadAvatar(file);
+    setUploadingAvatar(false);
+    if (!ok) setAvatarError(authVM.authError ?? 'Something went wrong. Try again.');
+  };
 
   const initials =
     `${firstName[0] ?? ''}${lastName[0] ?? ''}`.toUpperCase() ||
@@ -95,7 +111,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
 
       <div className="profile-layout">
         <aside className="profile-sidebar">
-          <div className="profile-avatar">{initials}</div>
+          <button
+            type="button"
+            className="profile-avatar-wrap"
+            onClick={() => avatarInputRef.current?.click()}
+            disabled={uploadingAvatar}
+            title="Change profile picture"
+          >
+            <div
+              className="profile-avatar"
+              style={avatarUrl ? { backgroundImage: `url(${avatarUrl})` } : undefined}
+            >
+              {!avatarUrl && initials}
+            </div>
+            <span className="profile-avatar-overlay">{uploadingAvatar ? 'Uploading…' : 'Change photo'}</span>
+          </button>
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={handleAvatarChange}
+          />
+          {avatarError && <p className="avatar-error">{avatarError}</p>}
+          <p className="avatar-hint">Max {(MAX_AVATAR_BYTES / (1024 * 1024)).toFixed(0)} MB</p>
           <h2 className="profile-name">{displayName}</h2>
           <p className="profile-email">{email}</p>
 
@@ -345,17 +384,69 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
           padding: 32px 24px;
         }
 
+        .profile-avatar-wrap {
+          position: relative;
+          width: 88px;
+          height: 88px;
+          padding: 0;
+          border: none;
+          background: transparent;
+          border-radius: 50%;
+          cursor: pointer;
+          margin-bottom: 8px;
+        }
+
+        .profile-avatar-wrap:disabled {
+          cursor: not-allowed;
+        }
+
         .profile-avatar {
           width: 88px;
           height: 88px;
           border-radius: 50%;
           background: linear-gradient(135deg, #1200B7, #5E2B4F);
+          background-size: cover;
+          background-position: center;
           display: flex;
           align-items: center;
           justify-content: center;
           font-size: 28px;
           font-weight: 700;
-          margin-bottom: 16px;
+        }
+
+        .profile-avatar-overlay {
+          position: absolute;
+          inset: 0;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          text-align: center;
+          font-size: 10px;
+          font-weight: 600;
+          line-height: 1.3;
+          color: #FFFFFF;
+          background: rgba(0, 0, 0, 0.55);
+          opacity: 0;
+          transition: opacity 0.15s ease;
+        }
+
+        .profile-avatar-wrap:hover .profile-avatar-overlay,
+        .profile-avatar-wrap:disabled .profile-avatar-overlay {
+          opacity: 1;
+        }
+
+        .avatar-hint {
+          font-size: 11px;
+          color: rgba(255, 255, 255, 0.4);
+          margin: 0 0 12px;
+        }
+
+        .avatar-error {
+          font-size: 12px;
+          color: #FF6B6B;
+          margin: 8px 0 0;
+          max-width: 220px;
         }
 
         .profile-name {

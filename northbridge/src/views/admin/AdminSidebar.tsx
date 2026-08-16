@@ -23,6 +23,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ currentPage, navigat
     'Admin';
   const email = authVM.user?.email ?? '';
   const initial = name.charAt(0).toUpperCase();
+  const avatarUrl = authVM.user?.user_metadata?.avatar_url as string | undefined;
 
   return (
     <aside className="admin-sidebar">
@@ -35,7 +36,12 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ currentPage, navigat
       </button>
 
       <div className="admin-sidebar-user">
-        <div className="admin-sidebar-avatar">{initial}</div>
+        <div
+          className="admin-sidebar-avatar"
+          style={avatarUrl ? { backgroundImage: `url(${avatarUrl})` } : undefined}
+        >
+          {!avatarUrl && initial}
+        </div>
         <span className="admin-sidebar-user-name">{name}</span>
         <span className="admin-sidebar-user-email">{email}</span>
       </div>
@@ -136,6 +142,8 @@ const adminSidebarStyles = `
     height: 72px;
     border-radius: 50%;
     background: linear-gradient(135deg, #1200B7, #5E2B4F);
+    background-size: cover;
+    background-position: center;
     display: flex;
     align-items: center;
     justify-content: center;
