@@ -47,14 +47,19 @@ async function fetchChipsetCodes(page) {
   const $ = cheerio.load(html);
 
   const codes = new Set();
-  // First row of the first chipset-comparison wikitable: a flat header row
-  // of chipset names, no rowspan/colspan. Cells sometimes list two codes
-  // together (e.g. "A620 / A620A").
-  $('table.wikitable').first().find('tr').first().find('th').each((_, th) => {
+  // The first chipset-comparison wikitable's <th> cells hold the chipset
+  // codes - but not consistently in the same place: on some socket pages
+  // (AM5, LGA1700/1200) it's the header row (chipsets as columns), on
+  // others (AM4) it's the first cell of each body row (chipsets as rows).
+  // Scanning every <th> in the table handles both layouts without needing
+  // per-page special-casing. Cells sometimes list two codes together (e.g.
+  // "A620 / A620A"), and sometimes carry a trailing citation marker (e.g.
+  // "H610[12]") that needs stripping before the pattern test.
+  $('table.wikitable').first().find('th').each((_, th) => {
     const text = $(th).text().trim();
     if (!text) return;
     for (const token of text.split('/')) {
-      const code = token.trim().toUpperCase();
+      const code = token.trim().toUpperCase().replace(/\[\d+\]$/, '').trim();
       if (CHIPSET_CODE_PATTERN.test(code)) codes.add(code);
     }
   });

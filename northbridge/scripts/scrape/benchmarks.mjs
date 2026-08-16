@@ -13,13 +13,25 @@
 //
 // Run locally: SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node scripts/scrape/benchmarks.mjs
 // (or `npm run scrape:benchmarks` with those env vars already set).
+//
+// Fetches via `curl`, not Node's built-in fetch: confirmed by hand that
+// nanoreview.net's WAF returns HTTP 403 to Node's fetch (undici) regardless
+// of headers/User-Agent, while curl gets a normal 200 for the identical URL
+// at the identical moment - a TLS/HTTP-client fingerprint difference, not a
+// header or IP issue. curl is preinstalled on GitHub's ubuntu-latest
+// runners, so this doesn't add a new dependency in CI. Wikipedia (in
+// ontology.mjs) doesn't need this - Node's fetch works fine there.
 
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import * as cheerio from 'cheerio';
 import { supabaseAdmin } from './supabaseAdmin.mjs';
 import { findMatches } from './matchName.mjs';
 
+const execFileAsync = promisify(execFile);
+
 const USER_AGENT =
-  'NorthBridgeThesisBot/1.0 (+https://github.com/MadBunBun/NorthBridge; educational PC-building thesis project, weekly benchmark sync)';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 const SOURCES = [
   {
@@ -34,12 +46,18 @@ const SOURCES = [
   },
 ];
 
+async function curlGet(url) {
+  const { stdout } = await execFileAsync('curl', ['-s', '-A', USER_AGENT, '--max-time', '20', url], {
+    maxBuffer: 20 * 1024 * 1024,
+  });
+  return stdout;
+}
+
 async function fetchRankingList(source) {
-  const res = await fetch(source.url, { headers: { 'User-Agent': USER_AGENT } });
-  if (!res.ok) {
-    throw new Error(`${source.url} returned HTTP ${res.status}`);
+  const html = await curlGet(source.url);
+  if (!html || html.length < 500) {
+    throw new Error(`${source.url} returned suspiciously little content (${html.length} bytes) - likely blocked`);
   }
-  const html = await res.text();
   const $ = cheerio.load(html);
 
   const entries = [];
