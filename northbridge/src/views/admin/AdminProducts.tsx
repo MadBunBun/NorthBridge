@@ -36,6 +36,8 @@ interface Product {
 
 const PART_CATEGORIES = ['CPU', 'Motherboard', 'GPU', 'RAM', 'Storage', 'PSU', 'Case', 'Cooler', 'Other'];
 
+const PAGE_SIZE = 10;
+
 // Flexible warranty: a number paired with a unit, or a fixed option like
 // "No Warranty" / "Lifetime" that doesn't need a number.
 const WARRANTY_UNITS = ['No Warranty', 'Days', 'Months', 'Years', 'Lifetime'];
@@ -621,6 +623,26 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
     return sorted;
   }, [products, query, sortBy]);
 
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [query, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+
+  // Any change to the filtered set (search/sort/data reload) can leave `page`
+  // pointing past the new last page - snap it back in range instead of
+  // rendering an empty table with working pagination controls stuck on a
+  // dead page.
+  useEffect(() => {
+    setPage((prev) => Math.min(prev, totalPages));
+  }, [totalPages]);
+
+  const pagedProducts = useMemo(
+    () => filteredProducts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filteredProducts, page]
+  );
+
   const specFieldsForCategory = form.category ? CATEGORY_SPEC_FIELDS[form.category] ?? [] : [];
 
   const resetForm = () => {
@@ -886,7 +908,9 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
 
   const toggleSelectAll = () => {
     setSelectedIds((prev) =>
-      prev.size === filteredProducts.length ? new Set() : new Set(filteredProducts.map((p) => p.id))
+      pagedProducts.length > 0 && pagedProducts.every((p) => prev.has(p.id))
+        ? new Set()
+        : new Set(pagedProducts.map((p) => p.id))
     );
   };
 
@@ -991,7 +1015,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
             <span className="col-check">
               <input
                 type="checkbox"
-                checked={filteredProducts.length > 0 && selectedIds.size === filteredProducts.length}
+                checked={pagedProducts.length > 0 && pagedProducts.every((p) => selectedIds.has(p.id))}
                 onChange={toggleSelectAll}
                 aria-label="Select all products"
               />
@@ -1006,7 +1030,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
             <span className="col-actions">ACTIONS</span>
           </div>
 
-          {filteredProducts.map((product) => {
+          {pagedProducts.map((product) => {
             const completeness = isProductComplete(product);
             return (
             <div className="products-table-row" key={product.id}>
@@ -1023,7 +1047,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
                 <span className="row-thumb">
                   {product.imageUrl ? <img src={product.imageUrl} alt={product.name} /> : null}
                 </span>
-                {product.code}
+                <span className="code-text">{product.code}</span>
               </span>
 
               <span className="col-name">{product.name}</span>
@@ -1075,6 +1099,25 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
             <p className="empty-state">No products match that search.</p>
           )}
         </div>
+
+        {!loadingProducts && filteredProducts.length > 0 && (
+          <div className="pagination-row">
+            <span className="pagination-summary">
+              Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filteredProducts.length)} of {filteredProducts.length}
+            </span>
+            <div className="pagination-controls">
+              <button type="button" className="btn-page" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                Prev
+              </button>
+              <span className="pagination-page-label">
+                Page {page} of {totalPages}
+              </span>
+              <button type="button" className="btn-page" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                Next
+              </button>
+            </div>
+          </div>
+        )}
 
         {showModal && (
           <div className="modal-overlay" onClick={closeModal}>
@@ -1512,14 +1555,56 @@ const adminProductsStyles = `
   .products-table {
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 16px;
-    overflow: hidden;
+    overflow-x: auto;
     background: rgba(255, 255, 255, 0.02);
+  }
+
+  .pagination-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.5);
+  }
+
+  .pagination-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .pagination-page-label {
+    white-space: nowrap;
+  }
+
+  .btn-page {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #FFFFFF;
+    padding: 8px 18px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .btn-page:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .btn-page:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
 
   .products-table-head,
   .products-table-row {
     display: grid;
-    grid-template-columns: 40px 90px 1fr 130px 130px 110px 90px 100px 220px;
+    grid-template-columns: 40px 90px 1fr 110px 110px 100px 80px 90px 230px;
     align-items: center;
     gap: 12px;
     padding: 14px 20px;
@@ -1551,8 +1636,16 @@ const adminProductsStyles = `
     display: flex;
     align-items: center;
     gap: 10px;
+    min-width: 0;
     color: rgba(255, 255, 255, 0.5);
     font-weight: 500;
+  }
+
+  .code-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
   }
 
   .row-thumb {
@@ -1573,10 +1666,18 @@ const adminProductsStyles = `
   .col-name {
     font-weight: 600;
     color: #FFFFFF;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .col-category,
   .col-brand {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: rgba(255, 255, 255, 0.7);
   }
 
@@ -1586,16 +1687,18 @@ const adminProductsStyles = `
 
   .col-actions {
     display: flex;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
   }
 
   .btn-pill {
     border: none;
     border-radius: 999px;
-    padding: 7px 16px;
+    padding: 6px 12px;
     font-family: inherit;
     font-size: 12px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
   }
 
@@ -1929,7 +2032,7 @@ const adminProductsStyles = `
   @media (max-width: 900px) {
     .products-table-head,
     .products-table-row {
-      grid-template-columns: 32px 70px 1fr 100px 90px 200px;
+      grid-template-columns: 32px 70px 1fr 100px 90px 220px;
     }
     .col-brand,
     .col-stock,
