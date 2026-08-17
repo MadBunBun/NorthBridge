@@ -22,16 +22,19 @@ export function normalizeTokens(name) {
     .toLowerCase()
     .replace(/\([^)]*\)/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
-    // Splits a glued letter+digit run into separate tokens (e.g. "rtx3050"
-    // -> "rtx 3050", "5600x" -> "5600 x") - confirmed against the real
-    // distributor catalog: it writes GPU model numbers with no space
-    // ("RTX3050") where nanoreview always spaces them ("RTX 3050"), which
-    // otherwise makes the two sides' token sets unmatchable. Applied
-    // identically to both the reference (nanoreview) and candidate
-    // (catalog) name, so it can only make matching more lenient in a
-    // consistent way, never introduce a one-sided mismatch.
-    .replace(/([a-z])(\d)/g, '$1 $2')
-    .replace(/(\d)([a-z])/g, '$1 $2')
+    // Splits a glued multi-letter brand prefix off the digits that follow it
+    // (e.g. "rtx3050" -> "rtx 3050", "gt730" -> "gt 730") - confirmed
+    // against the real distributor catalog: it writes GPU model numbers
+    // with no space ("RTX3050") where nanoreview always spaces them
+    // ("RTX 3050"), which otherwise makes the two sides' token sets
+    // unmatchable. Deliberately ONE-DIRECTIONAL and requires 2+ letters:
+    // an earlier version also split trailing single-letter suffixes
+    // (digit->letter, e.g. "14900k" -> "14900 k") and that broke a
+    // previously-correct match - "Core i9-14900K" became ambiguous against
+    // "Core i9 14900" (non-K) once "k" was a separate, droppable token.
+    // Requiring 2+ letters also keeps single-letter prefixes like "i9"
+    // glued (not split into "i"+"9"), avoiding the same class of bug there.
+    .replace(/([a-z]{2,})(\d)/g, '$1 $2')
     .split(' ')
     .map((t) => t.trim())
     .filter((t) => t.length > 0 && !STOP_WORDS.has(t));
