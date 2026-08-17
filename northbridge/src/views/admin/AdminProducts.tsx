@@ -5,6 +5,8 @@ import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { supabase } from '../../lib/supabaseClient';
 import { AdminLayout } from './AdminShared';
 import bgImage from '../../assets/main bg.png';
+import { findMatches } from '../../shared/matchName';
+import { extractChipsetCode } from '../../shared/chipsetCode';
 
 interface AdminProductsProps {
   navigateTo: (page: PageId) => void;
@@ -28,6 +30,8 @@ interface Product {
   features?: string[];
   imageUrl?: string;
   specs: ProductSpec[];
+  isPublished: boolean;
+  benchmarkScore?: number;
 }
 
 const PART_CATEGORIES = ['CPU', 'Motherboard', 'GPU', 'RAM', 'Storage', 'PSU', 'Case', 'Cooler', 'Other'];
@@ -282,6 +286,7 @@ function parsePriceListRows(rows: unknown[][]): ImportResult {
         stock: current.qty,
         warranty: extractWarranty(description),
         specs: extractSpecsForCategory(currentCategory, description, currentSection),
+        isPublished: false,
       });
     } else {
       skippedCount += 1;
@@ -338,6 +343,8 @@ interface PcPartRow {
   pcpart_code: string | null;
   pcpart_warranty: string | null;
   pcpart_image_url: string | null;
+  pcpart_is_published: boolean;
+  pcpart_benchmark_score: number | null;
 }
 
 function rowToProduct(row: PcPartRow): Product {
@@ -368,12 +375,21 @@ function rowToProduct(row: PcPartRow): Product {
     features,
     imageUrl: row.pcpart_image_url ?? undefined,
     specs,
+    isPublished: row.pcpart_is_published,
+    benchmarkScore: row.pcpart_benchmark_score ?? undefined,
   };
 }
 
 // Product -> upsert/insert payload. Omits pcpart_id - the database assigns
 // one on insert; edits target an existing row separately via .eq('pcpart_id', ...).
-function productToRow(product: Omit<Product, 'id'>): Omit<PcPartRow, 'pcpart_id'> {
+//
+// Deliberately omits pcpart_is_published always, and pcpart_benchmark_score
+// unless a value is known: Supabase's upsert/update only touches columns
+// present in the payload, so leaving these out means a new row gets the
+// column's DB default while re-importing an EXISTING row (upsert-by-code)
+// leaves its current publish status / benchmark score untouched instead of
+// clobbering it just because this run didn't find a fresh match.
+function productToRow(product: Omit<Product, 'id' | 'isPublished'>): Omit<PcPartRow, 'pcpart_id' | 'pcpart_is_published' | 'pcpart_benchmark_score'> & { pcpart_benchmark_score?: number } {
   return {
     pcpart_name: product.name,
     pcpart_brand: product.brand,
@@ -384,7 +400,99 @@ function productToRow(product: Omit<Product, 'id'>): Omit<PcPartRow, 'pcpart_id'
     pcpart_code: product.code,
     pcpart_warranty: product.warranty,
     pcpart_image_url: product.imageUrl ?? null,
+    ...(product.benchmarkScore !== undefined ? { pcpart_benchmark_score: product.benchmarkScore } : {}),
   };
+}
+
+// Which fields a product needs before it's allowed to publish, per category.
+// Only gates on what the pipeline can actually populate today: CPU/GPU need
+// a benchmark score (from nb_benchmark_cache / the weekly scrape), Motherboard
+// needs Socket + Memory Type (from nb_chipset_ontology_cache). Everything
+// else has no external enrichment step yet, so there's nothing to gate on.
+// Note: CPU Socket isn't populated by any current source (not xlsx text
+// extraction, not the scrape pipeline) - a pre-existing gap, not something
+// this check takes on.
+function isProductComplete(product: Product): { complete: boolean; missing: string[] } {
+  const missing: string[] = [];
+  if (product.category === 'CPU' || product.category === 'GPU') {
+    if (product.benchmarkScore === undefined) missing.push('benchmark score');
+  } else if (product.category === 'Motherboard') {
+    const hasSocket = product.specs.some((s) => s.label === 'Socket' && s.value.trim() !== '');
+    const hasMemoryType = product.specs.some((s) => s.label === 'Memory Type' && s.value.trim() !== '');
+    if (!hasSocket) missing.push('Socket');
+    if (!hasMemoryType) missing.push('Memory Type');
+  }
+  return { complete: missing.length === 0, missing };
+}
+
+interface BenchmarkCacheRow {
+  category: 'CPU' | 'GPU';
+  entry_name: string;
+  score: number;
+}
+
+interface ChipsetCacheRow {
+  chipset_code: string;
+  socket: string;
+  memory_type: string;
+}
+
+// Matches freshly-imported products against the last weekly scrape snapshot
+// (cached in nb_benchmark_cache / nb_chipset_ontology_cache) so a product
+// can arrive with its benchmark score / socket+memory already filled in,
+// instead of waiting up to a week for the next scheduled scrape run to
+// reach it. Same precision-over-recall matching rule as the scrape scripts:
+// an ambiguous or missing match is left blank, never guessed.
+async function enrichFromCache(parsed: Product[]): Promise<{ products: Product[]; matchedCount: number }> {
+  const needsBenchmark = parsed.some((p) => p.category === 'CPU' || p.category === 'GPU');
+  const needsChipset = parsed.some((p) => p.category === 'Motherboard');
+
+  const [benchmarkResult, chipsetResult] = await Promise.all([
+    needsBenchmark
+      ? supabase.from('nb_benchmark_cache').select('category, entry_name, score').in('category', ['CPU', 'GPU'])
+      : Promise.resolve({ data: [] as BenchmarkCacheRow[], error: null }),
+    needsChipset
+      ? supabase.from('nb_chipset_ontology_cache').select('chipset_code, socket, memory_type')
+      : Promise.resolve({ data: [] as ChipsetCacheRow[], error: null }),
+  ]);
+
+  const benchmarkByCategory: Record<'CPU' | 'GPU', BenchmarkCacheRow[]> = { CPU: [], GPU: [] };
+  ((benchmarkResult.data as BenchmarkCacheRow[] | null) ?? []).forEach((row) => {
+    benchmarkByCategory[row.category]?.push(row);
+  });
+
+  const chipsetLookup = new Map(
+    ((chipsetResult.data as ChipsetCacheRow[] | null) ?? []).map((row) => [row.chipset_code, row])
+  );
+
+  let matchedCount = 0;
+
+  const products = parsed.map((product): Product => {
+    if (product.category === 'CPU' || product.category === 'GPU') {
+      const candidates = benchmarkByCategory[product.category];
+      const matches = findMatches(product.name, candidates, (c) => c.entry_name);
+      if (matches.length === 1) {
+        matchedCount += 1;
+        return { ...product, benchmarkScore: matches[0].score };
+      }
+      return product;
+    }
+    if (product.category === 'Motherboard') {
+      const code = extractChipsetCode(product.name);
+      const fact = code ? chipsetLookup.get(code) : undefined;
+      if (!fact) return product;
+      matchedCount += 1;
+      const specs = [
+        ...product.specs.filter((s) => s.label !== 'Socket' && s.label !== 'Memory Type'),
+        { label: 'Socket', value: fact.socket },
+        { label: 'Memory Type', value: fact.memory_type },
+      ];
+      return { ...product, specs };
+    }
+    return product;
+  });
+
+  return { products, matchedCount };
 }
 
 let customSpecIdCounter = 1;
@@ -666,13 +774,18 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
       if (importedCount === 0) {
         setStatusBanner({ text: 'No matching products found - check that this is the distributor price list file.', tone: 'error' });
       } else {
+        // Match against the last weekly scrape snapshot before writing, so
+        // new CPU/GPU/Motherboard rows can land with a benchmark score /
+        // socket+memory already filled in.
+        const { products: enriched, matchedCount } = await enrichFromCache(parsed);
+
         // Upsert-by-code: re-importing an updated price list updates existing
         // rows in place (matched on the pcpart_code unique constraint)
         // instead of creating duplicates.
         const { error } = await supabase
           .from('nb_pcparts')
           .upsert(
-            parsed.map((p) => productToRow(p)),
+            enriched.map((p) => productToRow(p)),
             { onConflict: 'pcpart_code' }
           );
         if (error) {
@@ -683,7 +796,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
           setStatusBanner({
             text:
               `Imported ${importedCount} product${importedCount === 1 ? '' : 's'}` +
-              (skippedCount > 0 ? ` (${skippedCount} row${skippedCount === 1 ? '' : 's'} skipped - not a tracked build category).` : '.'),
+              (skippedCount > 0 ? ` (${skippedCount} row${skippedCount === 1 ? '' : 's'} skipped - not a tracked build category)` : '') +
+              (matchedCount > 0 ? `. Auto-matched ${matchedCount} against last week's scrape.` : '.'),
             tone: 'info',
           });
         }
@@ -710,6 +824,20 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
       next.delete(id);
       return next;
     });
+  };
+
+  const handlePublishToggle = async (product: Product) => {
+    const nextValue = !product.isPublished;
+    const { error } = await supabase
+      .from('nb_pcparts')
+      .update({ pcpart_is_published: nextValue })
+      .eq('pcpart_id', product.id);
+    if (error) {
+      console.error('[AdminProducts] publish toggle failed:', error);
+      setStatusBanner({ text: `Could not update publish status: ${error.message}`, tone: 'error' });
+      return;
+    }
+    await refresh();
   };
 
   const toggleSelected = (id: string) => {
@@ -800,10 +928,13 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
             <span className="col-brand">BRAND</span>
             <span className="col-price">PRICE</span>
             <span className="col-stock">STOCK</span>
+            <span className="col-status">STATUS</span>
             <span className="col-actions">ACTIONS</span>
           </div>
 
-          {filteredProducts.map((product) => (
+          {filteredProducts.map((product) => {
+            const completeness = isProductComplete(product);
+            return (
             <div className="products-table-row" key={product.id}>
               <span className="col-check">
                 <input
@@ -827,16 +958,38 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
               <span className="col-price">{formatPrice(product.price)}</span>
               <span className="col-stock">{product.stock}</span>
 
+              <span className="col-status">
+                <span className={`status-pill ${product.isPublished ? 'status-published' : 'status-draft'}`}>
+                  {product.isPublished ? 'Published' : 'Draft'}
+                </span>
+              </span>
+
               <span className="col-actions">
                 <button type="button" className="btn-pill btn-edit" onClick={() => openEditModal(product)}>
                   Edit
                 </button>
+                {product.isPublished ? (
+                  <button type="button" className="btn-pill btn-unpublish" onClick={() => handlePublishToggle(product)}>
+                    Unpublish
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-pill btn-publish"
+                    disabled={!completeness.complete}
+                    title={completeness.complete ? '' : `Missing: ${completeness.missing.join(', ')}`}
+                    onClick={() => handlePublishToggle(product)}
+                  >
+                    Publish
+                  </button>
+                )}
                 <button type="button" className="btn-pill btn-delete" onClick={() => handleDelete(product.id)}>
                   Delete
                 </button>
               </span>
             </div>
-          ))}
+            );
+          })}
 
           {loadingProducts && <p className="empty-state">Loading products…</p>}
 
@@ -1237,7 +1390,7 @@ const adminProductsStyles = `
   .products-table-head,
   .products-table-row {
     display: grid;
-    grid-template-columns: 40px 90px 1fr 130px 130px 110px 90px 160px;
+    grid-template-columns: 40px 90px 1fr 130px 130px 110px 90px 100px 220px;
     align-items: center;
     gap: 12px;
     padding: 14px 20px;
@@ -1333,6 +1486,48 @@ const adminProductsStyles = `
 
   .btn-delete:hover {
     background: rgba(248, 113, 113, 0.25);
+  }
+
+  .status-pill {
+    display: inline-block;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  .status-draft {
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.6);
+  }
+
+  .status-published {
+    background: rgba(74, 222, 128, 0.15);
+    color: #4ade80;
+  }
+
+  .btn-publish {
+    background: rgba(74, 222, 128, 0.15);
+    color: #4ade80;
+  }
+
+  .btn-publish:hover:not(:disabled) {
+    background: rgba(74, 222, 128, 0.25);
+  }
+
+  .btn-publish:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .btn-unpublish {
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.7);
+  }
+
+  .btn-unpublish:hover {
+    background: rgba(255, 255, 255, 0.15);
   }
 
   .empty-state {
@@ -1605,10 +1800,11 @@ const adminProductsStyles = `
   @media (max-width: 900px) {
     .products-table-head,
     .products-table-row {
-      grid-template-columns: 32px 70px 1fr 100px 90px 140px;
+      grid-template-columns: 32px 70px 1fr 100px 90px 200px;
     }
     .col-brand,
-    .col-stock {
+    .col-stock,
+    .col-status {
       display: none;
     }
   }

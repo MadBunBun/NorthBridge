@@ -124,6 +124,22 @@ async function run() {
     return;
   }
 
+  // Persist the raw scrape independent of nb_pcparts, so AdminProducts.tsx's
+  // xlsx import can match a newly-added motherboard against this snapshot
+  // right away instead of waiting for next week's run to reach it.
+  const { error: cacheError } = await supabaseAdmin
+    .from('nb_chipset_ontology_cache')
+    .upsert(
+      Array.from(chipsetLookup, ([code, fact]) => ({
+        chipset_code: code,
+        socket: fact.socket,
+        memory_type: fact.memoryType,
+        scraped_at: new Date().toISOString(),
+      })),
+      { onConflict: 'chipset_code' }
+    );
+  if (cacheError) console.error('[ontology] failed to cache chipset facts:', cacheError);
+
   const { data: motherboards, error } = await supabaseAdmin
     .from('nb_pcparts')
     .select('pcpart_id, pcpart_name, pcpart_specs')

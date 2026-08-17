@@ -111,6 +111,19 @@ async function run() {
     const entries = await fetchRankingList(source);
     console.log(`[benchmarks] parsed ${entries.length} ${source.category} entries`);
 
+    // Persist the raw scrape independent of nb_pcparts, so AdminProducts.tsx's
+    // xlsx import can match a newly-added product against this snapshot right
+    // away instead of waiting for next week's run to reach it.
+    if (entries.length > 0) {
+      const { error: cacheError } = await supabaseAdmin
+        .from('nb_benchmark_cache')
+        .upsert(
+          entries.map((e) => ({ category: source.category, entry_name: e.name, score: e.score, scraped_at: new Date().toISOString() })),
+          { onConflict: 'category,entry_name' }
+        );
+      if (cacheError) console.error(`[benchmarks] failed to cache ${source.category} entries:`, cacheError);
+    }
+
     const { data: pcparts, error } = await supabaseAdmin
       .from('nb_pcparts')
       .select('pcpart_id, pcpart_name')
