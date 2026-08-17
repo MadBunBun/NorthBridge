@@ -101,6 +101,20 @@ const SORT_LABELS: Record<SortOption, string> = {
 
 const formatPrice = (value: number): string => `₱${value.toLocaleString('en-PH')}`;
 
+function formatSyncDate(iso: string | null): string {
+  if (!iso) return 'Never synced';
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+// Button label uses whichever of the two cache tables is older/emptier -
+// that's the one that actually limits how current the auto-match data is.
+function formatSyncLabel(sync: { benchmarks: string | null; chipsets: string | null } | null): string {
+  if (!sync) return 'Sync data: …';
+  if (!sync.benchmarks || !sync.chipsets) return 'Sync data: never synced';
+  const oldest = sync.benchmarks < sync.chipsets ? sync.benchmarks : sync.chipsets;
+  return `Sync data: ${formatSyncDate(oldest)}`;
+}
+
 interface CustomSpecRow {
   id: string;
   label: string;
@@ -525,6 +539,9 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
   const [loadingProducts, setLoadingProducts] = useState(true);
   const importInputRef = useRef<HTMLInputElement>(null);
 
+  const [scrapeSync, setScrapeSync] = useState<{ benchmarks: string | null; chipsets: string | null } | null>(null);
+  const [showSyncModal, setShowSyncModal] = useState(false);
+
   const todayLabel = useMemo(
     () => new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
     []
@@ -545,6 +562,24 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    // Not a live trigger - the scrape only runs from a machine on a normal
+    // residential connection (see scripts/scrape/README.md), which the
+    // browser can't do. This just surfaces when it last ran, read from the
+    // cache tables' own scraped_at, so the admin knows whether to go run
+    // run-weekly.ps1 before trusting an import's auto-match results.
+    (async () => {
+      const [benchmarkResult, chipsetResult] = await Promise.all([
+        supabase.from('nb_benchmark_cache').select('scraped_at').order('scraped_at', { ascending: false }).limit(1).maybeSingle(),
+        supabase.from('nb_chipset_ontology_cache').select('scraped_at').order('scraped_at', { ascending: false }).limit(1).maybeSingle(),
+      ]);
+      setScrapeSync({
+        benchmarks: (benchmarkResult.data as { scraped_at: string } | null)?.scraped_at ?? null,
+        chipsets: (chipsetResult.data as { scraped_at: string } | null)?.scraped_at ?? null,
+      });
+    })();
+  }, []);
 
   const filteredProducts = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -898,10 +933,49 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
             {importing ? 'Importing…' : 'Import Product File'}
           </button>
 
+          <button type="button" className="btn-sync-status" onClick={() => setShowSyncModal(true)}>
+            {formatSyncLabel(scrapeSync)}
+          </button>
+
           <button type="button" className="btn-add" onClick={openAddModal}>
             + Add Products
           </button>
         </div>
+
+        {showSyncModal && (
+          <div className="modal-overlay" onClick={() => setShowSyncModal(false)}>
+            <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <h2 className="modal-title">Compatibility data sync</h2>
+                <button type="button" className="modal-close" onClick={() => setShowSyncModal(false)} aria-label="Close">
+                  ×
+                </button>
+              </div>
+              <p className="sync-modal-text">
+                Benchmark scores and socket/memory data come from a weekly scrape that runs locally,
+                not from this website - nanoreview.net blocks requests from cloud/datacenter IPs, so
+                it has to run from a machine on a normal home or office connection.
+              </p>
+              <p className="sync-modal-row">
+                <span>CPU/GPU benchmark scores</span>
+                <strong>{formatSyncDate(scrapeSync?.benchmarks ?? null)}</strong>
+              </p>
+              <p className="sync-modal-row">
+                <span>Motherboard socket/memory data</span>
+                <strong>{formatSyncDate(scrapeSync?.chipsets ?? null)}</strong>
+              </p>
+              <p className="sync-modal-text">
+                To refresh, run this on a PC with the project's <code>.env.local</code> set up
+                (see <code>scripts/scrape/README.md</code>):
+              </p>
+              <code className="sync-modal-code">scripts\scrape\run-weekly.ps1</code>
+              <p className="sync-modal-text">
+                If it's already on a weekly Scheduled Task, this just tells you the last time it ran -
+                nothing to do here.
+              </p>
+            </div>
+          </div>
+        )}
 
         {statusBanner && (
           <div className={`import-summary${statusBanner.tone === 'error' ? ' import-summary-error' : ''}`} role="status">
@@ -1268,6 +1342,61 @@ const adminProductsStyles = `
   .btn-import:disabled {
     opacity: 0.6;
     cursor: not-allowed;
+  }
+
+  .btn-sync-status {
+    display: flex;
+    align-items: center;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.5);
+    padding: 10px 16px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .btn-sync-status:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  .sync-modal-text {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.6);
+    line-height: 1.5;
+    margin: 0 0 16px;
+  }
+
+  .sync-modal-text code,
+  .sync-modal-code {
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 12px;
+    color: #6FB8FF;
+  }
+
+  .sync-modal-code {
+    display: block;
+    padding: 10px 14px;
+    margin: 0 0 16px;
+    font-size: 13px;
+    overflow-x: auto;
+  }
+
+  .sync-modal-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.8);
+    padding: 10px 0;
+    margin: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   }
 
   .import-summary {
