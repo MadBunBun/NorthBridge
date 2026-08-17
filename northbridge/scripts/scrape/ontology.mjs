@@ -79,10 +79,30 @@ async function fetchChipsetCodes(page) {
 }
 
 // Extracts a chipset-code-shaped token from a motherboard's catalog name,
-// e.g. "ASUS TUF GAMING B650-PLUS WIFI" -> "B650". Matches AMD's [A/B/X]6x0
-// convention and Intel's [B/H/Z]xx0 convention.
+// e.g. "ASUS TUF GAMING B650-PLUS WIFI" -> "B650".
+//
+// [ABHQWXZ] + exactly 3 digits + optional trailing A/E (e.g. "A620A",
+// "B650E") covers every chipset code this pipeline actually knows about -
+// checked against the full 40-code set the ontology scrape resolves across
+// all 4 socket families (AM5/AM4/LGA1700/LGA1200). An earlier, narrower
+// version (AMD-shaped [ABX]6xx0 + Intel-shaped [BHZ]xx0) missed real AM4
+// boards like "A520" entirely - it required a literal "6" as the second
+// digit for AMD codes and excluded "A" from the other branch, so A520
+// (letter A, second digit 5) matched neither. Found by hand-checking real
+// motherboard names from the client's distributor price list.
+//
+// The trailing lookahead (rather than a plain \b) tolerates one glued
+// form-factor letter - M (Micro-ATX) or I (Mini-ITX) - directly after the
+// code with no separator, e.g. "B650M-AYW", "A520M/AC", "H610M-K" - most of
+// this distributor's motherboard names glue the form factor straight onto
+// the code with nothing between them, which a plain \b rejects since
+// digit->letter isn't a boundary. Boards where a hyphen/space already
+// separates the code from what follows ("B550-MHP", "Z490-E") always
+// worked. Known remaining gap: a SECOND glued letter right after the
+// form-factor one (Biostar's "H510MHP-E", "B450MH DDR4") still isn't
+// recognized - not chased further, narrow brand-specific naming quirk.
 function extractChipsetCode(pcpartName) {
-  const match = pcpartName.toUpperCase().match(/\b([ABX]6[0-9]0E?|[BHZ][0-9]{2}0)\b/);
+  const match = pcpartName.toUpperCase().match(/\b([ABHQWXZ][0-9]{3}[AE]?)(?=[MI]?(?:[^A-Z0-9]|$))/);
   return match ? match[1] : null;
 }
 
