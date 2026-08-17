@@ -47,21 +47,32 @@ async function fetchChipsetCodes(page) {
   const $ = cheerio.load(html);
 
   const codes = new Set();
-  // The first chipset-comparison wikitable's <th> cells hold the chipset
-  // codes - but not consistently in the same place: on some socket pages
-  // (AM5, LGA1700/1200) it's the header row (chipsets as columns), on
-  // others (AM4) it's the first cell of each body row (chipsets as rows).
-  // Scanning every <th> in the table handles both layouts without needing
-  // per-page special-casing. Cells sometimes list two codes together (e.g.
+  // Chipset-comparison wikitables' <th> cells hold the chipset codes - but
+  // not consistently in the same place: on some socket pages (AM5,
+  // LGA1700/1200) it's the header row (chipsets as columns), on others
+  // (AM4) it's the first cell of each body row (chipsets as rows).
+  // Scanning every <th> handles both layouts without needing per-page
+  // special-casing. Cells sometimes list two codes together (e.g.
   // "A620 / A620A"), and sometimes carry a trailing citation marker (e.g.
   // "H610[12]") that needs stripping before the pattern test.
-  $('table.wikitable').first().find('th').each((_, th) => {
-    const text = $(th).text().trim();
-    if (!text) return;
-    for (const token of text.split('/')) {
-      const code = token.trim().toUpperCase().replace(/\[\d+\]$/, '').trim();
-      if (CHIPSET_CODE_PATTERN.test(code)) codes.add(code);
-    }
+  //
+  // Scans EVERY table.wikitable on the page, not just the first: confirmed
+  // by hand that LGA_1200's article splits its chipsets across two separate
+  // tables ("Comet Lake chipsets (400 series)" has H410/B460/H470/Q470/
+  // Z490/W480; "Rocket Lake chipsets (500 series)" - a second, separate
+  // table - has H510/B560/H570/Q570/Z590/W580). Taking only the first table
+  // silently dropped every 500-series chipset. LGA_1700 likely has the same
+  // 600-series/700-series split. Scoped to `.wikitable` specifically (not
+  // every <table>) to stay unlikely to pick up an unrelated table.
+  $('table.wikitable').each((_, table) => {
+    $(table).find('th').each((_, th) => {
+      const text = $(th).text().trim();
+      if (!text) return;
+      for (const token of text.split('/')) {
+        const code = token.trim().toUpperCase().replace(/\[\d+\]$/, '').trim();
+        if (CHIPSET_CODE_PATTERN.test(code)) codes.add(code);
+      }
+    });
   });
 
   return codes;
