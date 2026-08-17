@@ -53,8 +53,13 @@ async function fetchChipsetCodes(page) {
   // (AM4) it's the first cell of each body row (chipsets as rows).
   // Scanning every <th> handles both layouts without needing per-page
   // special-casing. Cells sometimes list two codes together (e.g.
-  // "A620 / A620A"), and sometimes carry a trailing citation marker (e.g.
-  // "H610[12]") that needs stripping before the pattern test.
+  // "A620 / A620A"), and sometimes carry a trailing citation marker that
+  // needs stripping before the pattern test - Wikipedia uses BOTH numbered
+  // ("H610[12]") and lettered ("B550[h]") footnote markers on the same
+  // page/table, confirmed by hand after AM4's B550 silently vanished: its
+  // marker is "[h]", which a digits-only strip regex doesn't touch, so
+  // "B550[H]" (post-uppercase) failed the chipset-code pattern and got
+  // dropped. Strips any bracketed content, not just digits.
   //
   // Scans EVERY table.wikitable on the page, not just the first: confirmed
   // by hand that LGA_1200's article splits its chipsets across two separate
@@ -69,7 +74,7 @@ async function fetchChipsetCodes(page) {
       const text = $(th).text().trim();
       if (!text) return;
       for (const token of text.split('/')) {
-        const code = token.trim().toUpperCase().replace(/\[\d+\]$/, '').trim();
+        const code = token.trim().toUpperCase().replace(/\[[^\]]*\]/g, '').trim();
         if (CHIPSET_CODE_PATTERN.test(code)) codes.add(code);
       }
     });
