@@ -8,8 +8,14 @@
 // precision over recall: an ambiguous or missing match should be skipped by
 // the caller, never guessed.
 
+// 'core'/'geforce'/'radeon' are pure brand-family words nanoreview includes
+// but this distributor's catalog often omits entirely (e.g. "Intel I5 7500"
+// vs nanoreview's "Core i5 7500", "MSI GT-710" vs "GeForce GT 710") -
+// stripping them from both sides avoids failing a match over branding text
+// that carries no distinguishing model information, same as box/tray/oem.
 const STOP_WORDS = new Set([
   'box', 'tray', 'oem', 'processor', 'graphics', 'card', 'desktop', 'gpu', 'cpu',
+  'core', 'geforce', 'radeon',
 ]);
 
 export function normalizeTokens(name: string): string[] {
@@ -17,6 +23,16 @@ export function normalizeTokens(name: string): string[] {
     .toLowerCase()
     .replace(/\([^)]*\)/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
+    // Splits a glued letter+digit run into separate tokens (e.g. "rtx3050"
+    // -> "rtx 3050", "5600x" -> "5600 x") - confirmed against the real
+    // distributor catalog: it writes GPU model numbers with no space
+    // ("RTX3050") where nanoreview always spaces them ("RTX 3050"), which
+    // otherwise makes the two sides' token sets unmatchable. Applied
+    // identically to both the reference (nanoreview) and candidate
+    // (catalog) name, so it can only make matching more lenient in a
+    // consistent way, never introduce a one-sided mismatch.
+    .replace(/([a-z])(\d)/g, '$1 $2')
+    .replace(/(\d)([a-z])/g, '$1 $2')
     .split(' ')
     .map((t) => t.trim())
     .filter((t) => t.length > 0 && !STOP_WORDS.has(t));
