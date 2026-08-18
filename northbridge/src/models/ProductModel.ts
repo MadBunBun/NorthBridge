@@ -6,6 +6,9 @@ export interface Product {
   specs: Record<string, string>;
   rating: number;
   imageUrl?: string;
+  benchmarkScore?: number;
+  stock?: number;
+  brand?: string;
 }
 
 export const MOCK_PRODUCTS: Product[] = [

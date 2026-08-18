@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import type { Product } from '../models/ProductModel';
-import { MOCK_PRODUCTS } from '../models/ProductModel';
 import type { PageId } from '../models/NavigationModel';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
+import { useProductsViewModel } from '../viewmodels/useProductsViewModel';
 import bgImage from '../assets/main bg.png';
 import bookmarkIcon from '../assets/bookmark.svg';
 
@@ -13,17 +13,6 @@ interface ProductsViewProps {
   navigateTo: (page: PageId) => void;
   savedItemsVM: ReturnType<typeof useSavedItemsViewModel>;
 }
-
-const CATEGORIES: Array<Product['category'] | 'All'> = [
-  'All',
-  'CPU',
-  'GPU',
-  'RAM',
-  'PSU',
-  'Case',
-  'Cooler',
-  'Motherboard',
-];
 
 const formatPrice = (value: number): string => `₱${value.toFixed(2)}`;
 
@@ -56,14 +45,6 @@ const getBrand = (name: string): string => {
 const getModelName = (name: string, brand: string): string =>
   name.startsWith(brand) ? name.slice(brand.length).trim() : name;
 
-const getStockCount = (id: string): number => {
-  let hash = 0;
-  for (let i = 0; i < id.length; i += 1) {
-    hash = (hash * 31 + id.charCodeAt(i)) % 30;
-  }
-  return hash + 1;
-};
-
 const getStockDisplay = (stockCount: number): { label: string; color: string } => {
   if (stockCount > 10) {
     return { label: 'in stock', color: 'rgba(255, 255, 255, 0.5)' };
@@ -77,17 +58,13 @@ const getStockDisplay = (stockCount: number): { label: string; color: string } =
 };
 
 export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, authVM, navigateTo, savedItemsVM }) => {
-  const [activeCategory, setActiveCategory] = useState<Product['category'] | 'All'>('All');
-  const [query, setQuery] = useState('');
+  const productsVM = useProductsViewModel();
   const [sortAsc, setSortAsc] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
-  const filteredProducts = MOCK_PRODUCTS
-    .filter((product) => activeCategory === 'All' || product.category === activeCategory)
-    .filter((product) =>
-      query.trim() === '' || product.name.toLowerCase().includes(query.toLowerCase())
-    )
-    .sort((a, b) => (sortAsc ? a.price - b.price : b.price - a.price));
+  const filteredProducts = [...productsVM.products].sort((a, b) =>
+    sortAsc ? a.price - b.price : b.price - a.price
+  );
 
   const openProduct = (product: Product) => setSelectedProduct(product);
   const closeModal = () => setSelectedProduct(null);
@@ -118,12 +95,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
       <div className="products-hero-image" />
 
       <div className="category-row">
-        {CATEGORIES.map((category) => (
+        {productsVM.categories.map((category) => (
           <button
             key={category}
             type="button"
-            className={`chip ${activeCategory === category ? 'chip-active' : ''}`}
-            onClick={() => setActiveCategory(category)}
+            className={`chip ${productsVM.selectedCategory === category ? 'chip-active' : ''}`}
+            onClick={() => productsVM.setSelectedCategory(category)}
           >
             {category}
           </button>
@@ -135,8 +112,8 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
           <input
             type="text"
             placeholder="Search by price, part, or name..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            value={productsVM.searchQuery}
+            onChange={(e) => productsVM.setSearchQuery(e.target.value)}
           />
         </div>
         <button type="button" className="sort-field" onClick={() => setSortAsc((prev) => !prev)}>
@@ -146,17 +123,30 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
       </div>
 
       <div className="products-grid">
-        {filteredProducts.map((product) => {
+        {productsVM.loading && <p className="empty-state">Loading products…</p>}
+
+        {productsVM.error && !productsVM.loading && (
+          <p className="empty-state">Couldn't load products: {productsVM.error}</p>
+        )}
+
+        {!productsVM.loading && !productsVM.error && filteredProducts.map((product) => {
           const brand = getBrand(product.name);
           const modelName = getModelName(product.name, brand);
-          const stock = getStockDisplay(getStockCount(product.id));
+          const stock = getStockDisplay(product.stock ?? 0);
 
           return (
-            <button
+            <div
               key={product.id}
-              type="button"
+              role="button"
+              tabIndex={0}
               className="product-card"
               onClick={() => openProduct(product)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  openProduct(product);
+                }
+              }}
             >
               <div className="product-image">
                 {product.imageUrl ? <img src={product.imageUrl} alt={product.name} /> : null}
@@ -185,11 +175,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
                   {stock.label}
                 </span>
               </div>
-            </button>
+            </div>
           );
         })}
 
-        {filteredProducts.length === 0 && (
+        {!productsVM.loading && !productsVM.error && filteredProducts.length === 0 && (
           <p className="empty-state">No parts match that search yet.</p>
         )}
       </div>
