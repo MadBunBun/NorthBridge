@@ -111,6 +111,39 @@ function extractChipsetCode(pcpartName) {
   return match ? match[1] : null;
 }
 
+// Derives a CPU's socket straight from its model number, no external source
+// needed - unlike chipset codes (which vary per motherboard SKU), CPU socket
+// is fully determined by generation (Ryzen 1000-5000 -> AM4, Ryzen 7000+ ->
+// AM5, Core 10th/11th gen -> LGA1200, Core 12th-14th gen -> LGA1700). Scoped
+// to only the 4 socket families this ontology tracks; anything else
+// (Threadripper, Xeon, Core Ultra/LGA1851, pre-10th-gen Intel) returns null
+// rather than guessing, same precision-over-recall convention as
+// extractChipsetCode and matchName.mjs. TS twin: src/shared/chipsetCode.ts -
+// keep both in sync by hand.
+function extractCpuSocket(pcpartName) {
+  const upper = pcpartName.toUpperCase();
+  if (upper.includes('THREADRIPPER') || upper.includes('ULTRA') || upper.includes('XEON')) return null;
+
+  const amd = upper.match(/RYZEN\s*[3579]?\s*(\d)\d{3}[A-Z]*/);
+  if (amd) {
+    const gen = amd[1];
+    if ('12345'.includes(gen)) return 'AM4';
+    if ('789'.includes(gen)) return 'AM5';
+    return null;
+  }
+
+  const intel = upper.match(/\bI[3579][\s-]?(\d{4,5})[A-Z]*\b/);
+  if (intel) {
+    const digits = intel[1];
+    const gen = digits.length === 5 ? Number(digits.slice(0, 2)) : Number(digits.slice(0, 1));
+    if (gen === 10 || gen === 11) return 'LGA1200';
+    if (gen === 12 || gen === 13 || gen === 14) return 'LGA1700';
+    return null;
+  }
+
+  return null;
+}
+
 function mergeSpecs(existingSpecsJson, newEntries) {
   let envelope = { specs: [], features: [] };
   try {
@@ -133,6 +166,18 @@ function mergeSpecs(existingSpecsJson, newEntries) {
   }
   envelope.specs = Array.from(specsByLabel, ([label, value]) => ({ label, value }));
   return JSON.stringify(envelope);
+}
+
+// Mirrors the same {label, value} facts mergeSpecs() writes into pcpart_specs
+// into the nb_component_ports knowledge graph (kind_name/port_value edges) -
+// a queryable form of the same facts, not a second independent source of
+// truth. Two parts are compatible on a kind iff they share a port_value row.
+async function upsertPorts(pcpartId, entries) {
+  const { error } = await supabaseAdmin.from('nb_component_ports').upsert(
+    entries.map((e) => ({ pcpart_id: pcpartId, kind_name: e.label, port_value: e.value })),
+    { onConflict: 'pcpart_id,kind_name' }
+  );
+  if (error) console.error(`[ontology] failed to upsert ports for ${pcpartId}:`, error);
 }
 
 async function run() {
@@ -197,10 +242,11 @@ async function run() {
       continue;
     }
 
-    const specsJson = mergeSpecs(row.pcpart_specs, [
+    const motherboardPorts = [
       { label: 'Socket', value: fact.socket },
       { label: 'Memory Type', value: fact.memoryType },
-    ]);
+    ];
+    const specsJson = mergeSpecs(row.pcpart_specs, motherboardPorts);
 
     const { error: updateError } = await supabaseAdmin
       .from('nb_pcparts')
@@ -210,10 +256,50 @@ async function run() {
       console.error(`[ontology] failed to update ${row.pcpart_id}:`, updateError);
       continue;
     }
+    await upsertPorts(row.pcpart_id, motherboardPorts);
     updated += 1;
   }
 
   console.log(`[ontology] done - updated: ${updated}, unmatched (no recognizable chipset code): ${unmatched}`);
+
+  // CPU socket derivation - pure regex on the model number, no external
+  // source or cache needed (see extractCpuSocket's doc comment).
+  const { data: cpus, error: cpuError } = await supabaseAdmin
+    .from('nb_pcparts')
+    .select('pcpart_id, pcpart_name, pcpart_specs')
+    .eq('pcpart_category', 'CPU');
+  if (cpuError) {
+    console.error('[ontology] failed to load CPU rows:', cpuError);
+    process.exitCode = 1;
+    return;
+  }
+
+  let cpuUpdated = 0;
+  let cpuUnmatched = 0;
+
+  for (const row of cpus) {
+    const socket = extractCpuSocket(row.pcpart_name);
+    if (!socket) {
+      cpuUnmatched += 1;
+      continue;
+    }
+
+    const cpuPorts = [{ label: 'Socket', value: socket }];
+    const specsJson = mergeSpecs(row.pcpart_specs, cpuPorts);
+
+    const { error: updateError } = await supabaseAdmin
+      .from('nb_pcparts')
+      .update({ pcpart_specs: specsJson })
+      .eq('pcpart_id', row.pcpart_id);
+    if (updateError) {
+      console.error(`[ontology] failed to update ${row.pcpart_id}:`, updateError);
+      continue;
+    }
+    await upsertPorts(row.pcpart_id, cpuPorts);
+    cpuUpdated += 1;
+  }
+
+  console.log(`[ontology] cpu socket - updated: ${cpuUpdated}, unmatched: ${cpuUnmatched}`);
 }
 
 run().catch((err) => {

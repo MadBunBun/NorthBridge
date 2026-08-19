@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { Product } from '../models/ProductModel';
 import type { SavedBuild } from '../models/BuildModel';
+import { supabase } from '../lib/supabaseClient';
 
 const INITIAL_PARTS: Record<string, Product | null> = {
   CPU: null,
@@ -20,10 +21,14 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     return saved ? JSON.parse(saved) : INITIAL_PARTS;
   });
   const [compatibilities, setCompatibilities] = useState<string[]>([]);
+  const [bottleneck, setBottleneck] = useState<{ pct: number; limitedBy: 'CPU' | 'GPU'; message: string } | null>(
+    null
+  );
+  const compatibilityRequestRef = useRef(0);
 
   useEffect(() => {
     localStorage.setItem('northbridge_current_build', JSON.stringify(selectedParts));
-    checkCompatibility();
+    void checkCompatibility();
   }, [selectedParts]);
 
   const selectPart = (category: string, product: Product) => {
@@ -58,34 +63,81 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     return sum + (product ? product.price : 0);
   }, 0);
 
-  const checkCompatibility = () => {
+  const checkCompatibility = async () => {
+    const requestId = ++compatibilityRequestRef.current;
     const issues: string[] = [];
     const cpu = selectedParts.CPU;
     const mobo = selectedParts.Motherboard;
     const gpu = selectedParts.GPU;
+    const ram = selectedParts.RAM;
     const psu = selectedParts.PSU;
 
-    // Socket matching
+    // Socket matching - backed by the real nb_component_ports knowledge
+    // graph (both CPU and Motherboard sockets are written there by
+    // scripts/scrape/ontology.mjs) rather than comparing spec strings
+    // directly. If either part has no graph data yet (e.g. hasn't been
+    // reached by a scrape run), the check is skipped rather than guessing -
+    // same precision-over-recall convention as the rest of this pipeline.
     if (cpu && mobo) {
-      if (cpu.specs.Socket !== mobo.specs.Socket) {
-        issues.push(`⚠️ Socket Mismatch: CPU has socket ${cpu.specs.Socket} but Motherboard has socket ${mobo.specs.Socket}.`);
+      const { data } = await supabase
+        .from('nb_component_ports')
+        .select('pcpart_id, port_value')
+        .eq('kind_name', 'Socket')
+        .in('pcpart_id', [cpu.id, mobo.id]);
+      if (requestId !== compatibilityRequestRef.current) return; // a newer selection has since started
+
+      const socketByPart = new Map((data ?? []).map((row) => [row.pcpart_id, row.port_value]));
+      const cpuSocket = socketByPart.get(cpu.id);
+      const moboSocket = socketByPart.get(mobo.id);
+      if (cpuSocket && moboSocket && cpuSocket !== moboSocket) {
+        issues.push(`${cpu.name} uses socket ${cpuSocket}, but ${mobo.name} uses socket ${moboSocket}.`);
       }
+    }
+
+    // Memory-type matching
+    if (mobo && ram && mobo.specs['Memory Type'] !== ram.specs['Memory Type']) {
+      issues.push(
+        `${mobo.name} takes ${mobo.specs['Memory Type']} memory, but ${ram.name} is ${ram.specs['Memory Type']}.`
+      );
     }
 
     // Power supply estimation
     if (gpu && psu) {
       const psuWattageMatch = psu.specs.Wattage?.match(/\d+/);
-      const recommendedPSUMatch = gpu.specs.RecommendedPSU?.match(/\d+/);
+      const recommendedPSUMatch = gpu.specs['Recommended PSU']?.match(/\d+/);
       if (psuWattageMatch && recommendedPSUMatch) {
         const psuW = parseInt(psuWattageMatch[0], 10);
         const reqW = parseInt(recommendedPSUMatch[0], 10);
         if (psuW < reqW) {
-          issues.push(`⚠️ Power Warning: GPU recommends a ${reqW}W PSU, but your selected PSU is only ${psuW}W.`);
+          issues.push(`${gpu.name} recommends a ${reqW}W power supply, but your selected PSU (${psu.name}) is only ${psuW}W.`);
         }
       }
     }
 
     setCompatibilities(issues);
+
+    // Bottleneck: how much the weaker of CPU/GPU limits the stronger one,
+    // expressed as a % gap relative to the stronger part's score. Scores come
+    // from real nb_pcparts.pcpart_benchmark_score (via BuilderView's catalog
+    // fetch), populated by the weekly nanoreview benchmark scrape.
+    const cpuScore = cpu?.benchmarkScore;
+    const gpuScore = gpu?.benchmarkScore;
+    if (cpuScore !== undefined && gpuScore !== undefined && cpuScore > 0 && gpuScore > 0) {
+      const stronger = Math.max(cpuScore, gpuScore);
+      const weaker = Math.min(cpuScore, gpuScore);
+      const pct = Math.round(((stronger - weaker) / stronger) * 100);
+      const limitedBy: 'CPU' | 'GPU' = cpuScore < gpuScore ? 'CPU' : 'GPU';
+      setBottleneck({
+        pct,
+        limitedBy,
+        message:
+          pct === 0
+            ? 'CPU and GPU are well balanced.'
+            : `${limitedBy} is limiting this build's potential by about ${pct}%.`,
+      });
+    } else {
+      setBottleneck(null);
+    }
   };
 
   const saveBuild = () => {
@@ -116,6 +168,7 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     loadParts,
     totalPrice,
     compatibilities,
+    bottleneck,
     saveBuild
   };
 }

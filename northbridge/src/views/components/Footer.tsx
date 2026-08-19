@@ -24,23 +24,10 @@ export const Footer: React.FC<FooterProps> = ({ navigateTo }) => {
           </div>
 
             <div className="footer-column">
-              <h2 className="footer-heading">TOOLS</h2>
-              <button className="footer-link" onClick={() => navigateTo('calculator')}>
-                Bottleneck Calculator
-              </button>
-              <button className="footer-link" onClick={() => navigateTo('builder')}>
-                Build Recommendations
-              </button>
-              <button className="footer-link" onClick={() => navigateTo('products')}>
-                Parts Catalog
-              </button>
-            </div>
-
-            <div className="footer-column">
               <h2 className="footer-heading">Contact</h2>
               <span className="footer-text">Gilmore IT and Computer Peripheral Equipment Trading</span>
               <span className="footer-text">northbridgeitservice@gmail.com</span>
-              <span className="footer-text">Quezon City, Philippines</span>
+              <span className="footer-text">Gilmore Commercial Plaza, Gilmore Avenue, Quezon City, Philippines</span>
             </div>
           </div>
 
@@ -53,7 +40,7 @@ export const Footer: React.FC<FooterProps> = ({ navigateTo }) => {
       <style>{`
         .site-footer {
           width: 100%;
-          padding: 56px 64px 28px;
+          padding: 28px 64px 14px;
           background:
             linear-gradient(180deg, rgba(10, 11, 13, 0.2), rgba(10, 11, 13, 0.95)),
             #0a0b0d;
@@ -63,9 +50,9 @@ export const Footer: React.FC<FooterProps> = ({ navigateTo }) => {
 
         .footer-inner {
           display: grid;
-          grid-template-columns: minmax(240px, 1.2fr) minmax(180px, 0.7fr) minmax(280px, 1fr);
+          grid-template-columns: minmax(240px, 1.2fr) minmax(280px, 1fr);
           align-items: start;
-          gap: 48px;
+          gap: 24px;
           max-width: 1280px;
           margin: 0 auto;
         }
@@ -73,7 +60,7 @@ export const Footer: React.FC<FooterProps> = ({ navigateTo }) => {
         .footer-brand {
           display: flex;
           flex-direction: column;
-          gap: 18px;
+          gap: 9px;
         }
 
         .footer-logo-button {
@@ -111,7 +98,8 @@ export const Footer: React.FC<FooterProps> = ({ navigateTo }) => {
           display: flex;
           flex-direction: column;
           align-items: flex-start;
-          gap: 12px;
+          justify-self: end;
+          gap: 6px;
         }
 
         .footer-heading {
@@ -152,8 +140,8 @@ export const Footer: React.FC<FooterProps> = ({ navigateTo }) => {
           justify-content: space-between;
           gap: 24px;
           max-width: 1280px;
-          margin: 44px auto 0;
-          padding-top: 24px;
+          margin: 22px auto 0;
+          padding-top: 12px;
           border-top: 1px solid rgba(255, 255, 255, 0.08);
           color: rgba(255, 255, 255, 0.5);
           font-size: 14px;
@@ -161,12 +149,16 @@ export const Footer: React.FC<FooterProps> = ({ navigateTo }) => {
 
         @media (max-width: 900px) {
           .site-footer {
-            padding: 44px 28px 24px;
+            padding: 22px 28px 12px;
           }
 
           .footer-inner {
             grid-template-columns: 1fr;
-            gap: 36px;
+            gap: 18px;
+          }
+
+          .footer-column {
+            justify-self: start;
           }
 
           .footer-bottom {

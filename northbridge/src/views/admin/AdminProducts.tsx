@@ -6,7 +6,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { AdminLayout } from './AdminShared';
 import bgImage from '../../assets/main bg.png';
 import { findMatches } from '../../shared/matchName';
-import { extractChipsetCode } from '../../shared/chipsetCode';
+import { extractChipsetCode, extractCpuSocket } from '../../shared/chipsetCode';
 
 interface AdminProductsProps {
   navigateTo: (page: PageId) => void;
@@ -422,16 +422,19 @@ function productToRow(product: Omit<Product, 'id' | 'isPublished'>): Omit<PcPart
 
 // Which fields a product needs before it's allowed to publish, per category.
 // Only gates on what the pipeline can actually populate today: CPU/GPU need
-// a benchmark score (from nb_benchmark_cache / the weekly scrape), Motherboard
-// needs Socket + Memory Type (from nb_chipset_ontology_cache). Everything
-// else has no external enrichment step yet, so there's nothing to gate on.
-// Note: CPU Socket isn't populated by any current source (not xlsx text
-// extraction, not the scrape pipeline) - a pre-existing gap, not something
-// this check takes on.
+// a benchmark score (from nb_benchmark_cache / the weekly scrape); CPU also
+// needs Socket (derived from the model number by extractCpuSocket, no
+// external source needed); Motherboard needs Socket + Memory Type (from
+// nb_chipset_ontology_cache). Everything else has no external enrichment
+// step yet, so there's nothing to gate on.
 function isProductComplete(product: Product): { complete: boolean; missing: string[] } {
   const missing: string[] = [];
   if (product.category === 'CPU' || product.category === 'GPU') {
     if (product.benchmarkScore === undefined) missing.push('benchmark score');
+    if (product.category === 'CPU') {
+      const hasSocket = product.specs.some((s) => s.label === 'Socket' && s.value.trim() !== '');
+      if (!hasSocket) missing.push('Socket');
+    }
   } else if (product.category === 'Motherboard') {
     const hasSocket = product.specs.some((s) => s.label === 'Socket' && s.value.trim() !== '');
     const hasMemoryType = product.specs.some((s) => s.label === 'Memory Type' && s.value.trim() !== '');
@@ -485,13 +488,27 @@ async function enrichFromCache(parsed: Product[]): Promise<{ products: Product[]
 
   const products = parsed.map((product): Product => {
     if (product.category === 'CPU' || product.category === 'GPU') {
+      let next = product;
+
       const candidates = benchmarkByCategory[product.category];
       const matches = findMatches(product.name, candidates, (c) => c.entry_name);
       if (matches.length === 1) {
         matchedCount += 1;
-        return { ...product, benchmarkScore: matches[0].score };
+        next = { ...next, benchmarkScore: matches[0].score };
       }
-      return product;
+
+      if (product.category === 'CPU') {
+        const socket = extractCpuSocket(product.name);
+        if (socket) {
+          matchedCount += 1;
+          next = {
+            ...next,
+            specs: [...next.specs.filter((s) => s.label !== 'Socket'), { label: 'Socket', value: socket }],
+          };
+        }
+      }
+
+      return next;
     }
     if (product.category === 'Motherboard') {
       const code = extractChipsetCode(product.name);

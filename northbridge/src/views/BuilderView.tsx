@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import type { Product as CatalogProduct } from '../models/ProductModel';
+import { supabase } from '../lib/supabaseClient';
+import { parsePcpartSpecs } from '../shared/pcpartSpecs';
 import bgImage from '../assets/main bg.png';
 
 interface BuilderViewProps {
@@ -19,38 +21,48 @@ interface Product {
   socket?: string;
   ramType?: string;
   igpu?: boolean;
+  wattage?: string;
+  recommendedPsu?: string;
+  benchmarkScore?: number;
 }
 
 const CATEGORIES: Category[] = ['CPU', 'GPU', 'Motherboard', 'RAM', 'Storage', 'PSU', 'Case', 'Cooler'];
 
-const SAMPLE_PRODUCTS: Product[] = [
-  { id: 'p1', category: 'CPU', brand: 'AMD', name: 'Ryzen 5 7600X', spec: '4.7GHz 6-Core · Socket AM5', price: 14500, socket: 'AM5', igpu: false },
-  { id: 'p2', category: 'CPU', brand: 'AMD', name: 'Ryzen 3 3200G', spec: 'Radeon Vega 8 Graphics · Socket AM4', price: 4200, socket: 'AM4', igpu: true },
-  { id: 'p3', category: 'CPU', brand: 'Intel', name: 'Core i5-14600K', spec: '5.3GHz 14-Core · Socket LGA1700', price: 16800, socket: 'LGA1700', igpu: true },
-  { id: 'p4', category: 'CPU', brand: 'AMD', name: 'Ryzen 9 9950X3D', spec: '4.3GHz 16-Core · Socket AM5', price: 42900, socket: 'AM5', igpu: false },
-  { id: 'p5', category: 'GPU', brand: 'NVIDIA', name: 'GeForce RTX 4060', spec: '8GB GDDR6', price: 18900 },
-  { id: 'p5b', category: 'GPU', brand: 'NVIDIA', name: 'GeForce RTX 4070 Super', spec: '12GB GDDR6X', price: 39900 },
-  { id: 'p5c', category: 'GPU', brand: 'AMD', name: 'Radeon RX 7800 XT', spec: '16GB GDDR6', price: 32500 },
-  { id: 'p5d', category: 'GPU', brand: 'NVIDIA', name: 'GeForce RTX 4060 Ti', spec: '16GB GDDR6', price: 25900 },
-  { id: 'p6', category: 'Motherboard', brand: 'Gigabyte', name: 'A520M-S2H', spec: 'Socket AM4 · DDR4 · mATX', price: 3600, socket: 'AM4', ramType: 'DDR4' },
-  { id: 'p6b', category: 'Motherboard', brand: 'ASUS', name: 'ROG STRIX B650E-F', spec: 'Socket AM5 · DDR5 · ATX', price: 13900, socket: 'AM5', ramType: 'DDR5' },
-  { id: 'p6c', category: 'Motherboard', brand: 'MSI', name: 'PRO Z790-A', spec: 'Socket LGA1700 · DDR5 · ATX', price: 11500, socket: 'LGA1700', ramType: 'DDR5' },
-  { id: 'p7', category: 'RAM', brand: 'Corsair', name: 'Vengeance DDR5', spec: '32GB (2x16) 6000MHz', price: 6200, ramType: 'DDR5' },
-  { id: 'p7b', category: 'RAM', brand: 'Kingston', name: 'Fury Beast DDR4', spec: '16GB (2x8) 3200MHz', price: 2450, ramType: 'DDR4' },
-  { id: 'p7c', category: 'RAM', brand: 'G.Skill', name: 'Trident Z5 DDR5', spec: '32GB (2x16) 6400MHz', price: 7100, ramType: 'DDR5' },
-  { id: 'p8', category: 'Storage', brand: 'Samsung', name: '980 Pro NVMe', spec: '1TB PCIe 4.0 SSD', price: 5800 },
-  { id: 'p8b', category: 'Storage', brand: 'WD', name: 'Blue SN570', spec: '500GB PCIe 3.0 SSD', price: 2100 },
-  { id: 'p8c', category: 'Storage', brand: 'Crucial', name: 'P3 Plus', spec: '2TB PCIe 4.0 SSD', price: 8600 },
-  { id: 'p9', category: 'PSU', brand: 'Corsair', name: 'RM750e', spec: '750W 80+ Gold', price: 5900 },
-  { id: 'p9b', category: 'PSU', brand: 'Seasonic', name: 'Focus GX-650', spec: '650W 80+ Gold', price: 5200 },
-  { id: 'p9c', category: 'PSU', brand: 'EVGA', name: 'SuperNOVA 850', spec: '850W 80+ Gold', price: 7400 },
-  { id: 'p10', category: 'Case', brand: 'NZXT', name: 'H5 Flow', spec: 'Mid Tower · High Airflow', price: 4300 },
-  { id: 'p10b', category: 'Case', brand: 'Lian Li', name: 'Lancool 216', spec: 'Mid Tower · Mesh Front', price: 4800 },
-  { id: 'p10c', category: 'Case', brand: 'Corsair', name: '4000D Airflow', spec: 'Mid Tower · High Airflow', price: 5200 },
-  { id: 'p11', category: 'Cooler', brand: 'Arctic', name: 'Liquid Freezer III 240', spec: '240mm AIO', price: 5600 },
-  { id: 'p11b', category: 'Cooler', brand: 'Deepcool', name: 'AK620', spec: 'Dual Tower Air Cooler', price: 3200 },
-  { id: 'p11c', category: 'Cooler', brand: 'Noctua', name: 'NH-D15', spec: 'Dual Tower Air Cooler', price: 5400 },
-];
+interface PcPartRow {
+  pcpart_id: string;
+  pcpart_name: string;
+  pcpart_brand: string | null;
+  pcpart_specs: string | null;
+  pcpart_price: number;
+  pcpart_category: string | null;
+  pcpart_benchmark_score: number | null;
+}
+
+// Real pcpart_specs has no single pre-formatted display line (unlike the old
+// mock data's "spec" string) - synthesize one from the first couple of real
+// spec entries, e.g. "Cores: 6 · Socket: AM5". Only feeds this card's
+// subtitle text, doesn't affect any compatibility logic.
+function specLineFrom(specs: { label: string; value: string }[]): string {
+  return specs.slice(0, 2).map((s) => `${s.label}: ${s.value}`).join(' · ');
+}
+
+function rowToProduct(row: PcPartRow): Product {
+  const specs = parsePcpartSpecs(row.pcpart_specs);
+  const byLabel = new Map(specs.map((s) => [s.label, s.value]));
+  return {
+    id: row.pcpart_id,
+    category: (row.pcpart_category ?? 'Other') as Category,
+    brand: row.pcpart_brand ?? '',
+    name: row.pcpart_name,
+    spec: specLineFrom(specs),
+    price: row.pcpart_price,
+    socket: byLabel.get('Socket'),
+    ramType: byLabel.get('Memory Type'),
+    wattage: byLabel.get('Wattage'),
+    recommendedPsu: byLabel.get('Recommended PSU'),
+    benchmarkScore: row.pcpart_benchmark_score ?? undefined,
+  };
+}
 
 const USE_CASES = ['Gaming', 'Office', 'Personal', 'Editing'] as const;
 
@@ -81,8 +93,60 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   const [openExplain, setOpenExplain] = useState<Record<string, boolean>>({});
   const [openAlts, setOpenAlts] = useState<Record<string, boolean>>({});
   const [openAltExplain, setOpenAltExplain] = useState<Record<string, boolean>>({});
+  const [catalog, setCatalog] = useState<Product[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
 
-  const productsOf = (cat: Category) => SAMPLE_PRODUCTS.filter((p) => p.category === cat);
+  useEffect(() => {
+    let cancelled = false;
+    setCatalogLoading(true);
+    supabase
+      .from('nb_pcparts')
+      .select('pcpart_id, pcpart_name, pcpart_brand, pcpart_specs, pcpart_price, pcpart_category, pcpart_benchmark_score')
+      .eq('pcpart_is_published', true)
+      .in('pcpart_category', CATEGORIES)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          console.error('[BuilderView] failed to load catalog:', error);
+          setCatalogLoading(false);
+          return;
+        }
+        setCatalog((data ?? []).map((row) => rowToProduct(row as PcPartRow)));
+        setCatalogLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const productsOf = (cat: Category) => catalog.filter((p) => p.category === cat);
+
+  // Single place that pushes a local pick into useBuilderViewModel's
+  // selectedParts, so the consolidated compatibility checker there always
+  // sees whatever is actually shown in this view - regardless of whether it
+  // got there via manual entry, Generate Build, or swapping to an
+  // alternative (previously only manual entry synced at all).
+  const syncToBuilder = (cat: Category, product: Product | null) => {
+    if (!product) {
+      builderVM.removePart(cat);
+      return;
+    }
+    builderVM.selectPart(cat, {
+      id: product.id,
+      name: product.name,
+      category: product.category,
+      price: product.price,
+      specs: {
+        ...(product.socket ? { Socket: product.socket } : {}),
+        ...(product.ramType ? { 'Memory Type': product.ramType } : {}),
+        ...(product.wattage ? { Wattage: product.wattage } : {}),
+        ...(product.recommendedPsu ? { 'Recommended PSU': product.recommendedPsu } : {}),
+        ...(product.spec ? { Spec: product.spec } : {}),
+      },
+      rating: 0,
+      ...(product.benchmarkScore !== undefined ? { benchmarkScore: product.benchmarkScore } : {}),
+    } satisfies CatalogProduct);
+  };
 
   const rankPool = (cat: Category, target: number) => {
     let pool = productsOf(cat);
@@ -103,6 +167,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
       const target = budget * CATEGORY_WEIGHTS[cat];
       const ranked = rankPool(cat, target);
       next[cat] = { chosen: ranked[0] ?? null, alternatives: ranked.slice(1, 4), source: 'ai' };
+      syncToBuilder(cat, next[cat].chosen);
     });
     setSlots(next);
     setPartInputText(textFromSlots(next));
@@ -120,25 +185,15 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
     if (!productId) {
       setSlots((prev) => ({ ...prev, [cat]: { chosen: null, alternatives: [], source: null } }));
       setPartInputText((prev) => ({ ...prev, [cat]: '' }));
+      syncToBuilder(cat, null);
       return;
     }
-    const product = SAMPLE_PRODUCTS.find((p) => p.id === productId);
+    const product = catalog.find((p) => p.id === productId);
     if (!product) return;
     const ranked = rankPool(cat, product.price).filter((p) => p.id !== product.id);
     setSlots((prev) => ({ ...prev, [cat]: { chosen: product, alternatives: ranked.slice(0, 3), source: 'manual' } }));
     setPartInputText((prev) => ({ ...prev, [cat]: productLabel(product) }));
-    builderVM.selectPart(cat, {
-      id: product.id,
-      name: product.name,
-      category: product.category,
-      price: product.price,
-      specs: {
-        ...(product.socket ? { Socket: product.socket } : {}),
-        ...(product.ramType ? { MemoryType: product.ramType } : {}),
-        ...(product.spec ? { Spec: product.spec } : {}),
-      },
-      rating: 0,
-    } satisfies CatalogProduct);
+    syncToBuilder(cat, product);
   };
 
   const handlePartTyping = (cat: Category, value: string) => {
@@ -172,25 +227,14 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
     const newSlots = { ...slots, [cat]: { chosen: newChosen, alternatives: newAlts, source: entry.source } };
     setSlots(newSlots);
     setPartInputText((prev) => ({ ...prev, [cat]: productLabel(newChosen) }));
+    syncToBuilder(cat, newChosen);
   };
 
   const filledSlots = CATEGORIES.filter((c) => slots[c].chosen);
   const totalPrice = filledSlots.reduce((sum, c) => sum + (slots[c].chosen?.price ?? 0), 0);
   const overBudget = totalPrice > budget;
 
-  const compatibilityIssues = useMemo(() => {
-    const issues: string[] = [];
-    const cpu = slots.CPU.chosen;
-    const mobo = slots.Motherboard.chosen;
-    const ram = slots.RAM.chosen;
-    if (cpu && mobo && cpu.socket !== mobo.socket) {
-      issues.push(`${cpu.name} uses socket ${cpu.socket}, but ${mobo.name} is socket ${mobo.socket}.`);
-    }
-    if (mobo && ram && mobo.ramType !== ram.ramType) {
-      issues.push(`${mobo.name} takes ${mobo.ramType} memory, but ${ram.name} is ${ram.ramType}.`);
-    }
-    return issues;
-  }, [slots]);
+  const compatibilityIssues = builderVM.compatibilities;
 
   const confidenceScore = filledSlots.length
     ? Math.max(8, Math.min(100, 100 - compatibilityIssues.length * 18 - (overBudget ? 20 : 0)))
@@ -249,7 +293,8 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
             onChange={(e) => setBrandFilter(e.target.value)}
           />
 
-          <button className="btn-generate" onClick={handleGenerate}>Generate Build</button>
+          {catalogLoading && <p className="field-label">Loading parts…</p>}
+          <button className="btn-generate" onClick={handleGenerate} disabled={catalogLoading}>Generate Build</button>
           <button className="btn-clear" onClick={handleClear}>Clear Selection</button>
         </aside>
 
@@ -274,6 +319,12 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
               </div>
             )}
           </div>
+
+          {builderVM.bottleneck && (
+            <div className="ai-explanation">
+              <strong>Performance Balance</strong> {builderVM.bottleneck.message}
+            </div>
+          )}
 
           {compatibilityIssues.length > 0 && (
             <div className="issues-banner">
