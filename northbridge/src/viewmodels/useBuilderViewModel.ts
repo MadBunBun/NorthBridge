@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import type { Product } from '../models/ProductModel';
 import type { SavedBuild } from '../models/BuildModel';
 import { supabase } from '../lib/supabaseClient';
+import { estimatePerformanceScore } from '../shared/performanceScore';
 
 const INITIAL_PARTS: Record<string, Product | null> = {
   CPU: null,
@@ -21,9 +22,7 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     return saved ? JSON.parse(saved) : INITIAL_PARTS;
   });
   const [compatibilities, setCompatibilities] = useState<string[]>([]);
-  const [bottleneck, setBottleneck] = useState<{ pct: number; limitedBy: 'CPU' | 'GPU'; message: string } | null>(
-    null
-  );
+  const [performanceScore, setPerformanceScore] = useState<number | null>(null);
   const compatibilityRequestRef = useRef(0);
 
   useEffect(() => {
@@ -116,27 +115,15 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
 
     setCompatibilities(issues);
 
-    // Bottleneck: how much the weaker of CPU/GPU limits the stronger one,
-    // expressed as a % gap relative to the stronger part's score. Scores come
-    // from real nb_pcparts.pcpart_benchmark_score (via BuilderView's catalog
+    // Estimated performance: geometric mean of CPU/GPU benchmark scores. Scores
+    // come from real nb_pcparts.pcpart_benchmark_score (via BuilderView's catalog
     // fetch), populated by the weekly nanoreview benchmark scrape.
     const cpuScore = cpu?.benchmarkScore;
     const gpuScore = gpu?.benchmarkScore;
     if (cpuScore !== undefined && gpuScore !== undefined && cpuScore > 0 && gpuScore > 0) {
-      const stronger = Math.max(cpuScore, gpuScore);
-      const weaker = Math.min(cpuScore, gpuScore);
-      const pct = Math.round(((stronger - weaker) / stronger) * 100);
-      const limitedBy: 'CPU' | 'GPU' = cpuScore < gpuScore ? 'CPU' : 'GPU';
-      setBottleneck({
-        pct,
-        limitedBy,
-        message:
-          pct === 0
-            ? 'CPU and GPU are well balanced.'
-            : `${limitedBy} is limiting this build's potential by about ${pct}%.`,
-      });
+      setPerformanceScore(Math.round(estimatePerformanceScore(cpuScore, gpuScore)));
     } else {
-      setBottleneck(null);
+      setPerformanceScore(null);
     }
   };
 
@@ -168,7 +155,7 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     loadParts,
     totalPrice,
     compatibilities,
-    bottleneck,
+    performanceScore,
     saveBuild
   };
 }

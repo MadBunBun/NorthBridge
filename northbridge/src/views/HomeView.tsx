@@ -19,8 +19,8 @@ const FEATURES = [
   },
   {
     tag: '03 · Predicts',
-    title: 'Performance & bottleneck calculator',
-    desc: 'See where your CPU or GPU will hold the other back at your target resolution, before you commit.',
+    title: 'Performance estimator',
+    desc: 'Get an estimated performance score for any CPU + GPU pairing, before you commit.',
   },
 ];
 
@@ -66,7 +66,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
               Get Recommendations
             </button>
             <button className="btn btn-ghost" onClick={() => navigateTo('calculator' as PageId)}>
-              Calculate Bottleneck
+              Estimate Performance
             </button>
           </div>
         </div>

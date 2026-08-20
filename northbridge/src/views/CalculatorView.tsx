@@ -1,77 +1,37 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import bgImage from '../assets/main bg.png';
+import { supabase } from '../lib/supabaseClient';
+import { estimatePerformanceScore } from '../shared/performanceScore';
 
 interface PartOption {
   id: string;
   label: string;
+  benchmarkScore: number;
 }
 
-interface BottleneckResult {
-  percentage: number;
-  label: string;
-  cpuLoad: number;
-  gpuLoad: number;
-  explanation: string;
+interface PerformanceResult {
+  cpuScore: number;
+  gpuScore: number;
+  performanceScore: number;
 }
 
-type BalanceTier = 'excellent' | 'good' | 'noticeable' | 'poor';
-type FieldKey = 'cpu' | 'gpu' | 'resolution';
+type FieldKey = 'cpu' | 'gpu';
 
-const CPU_OPTIONS: PartOption[] = [
-  { id: 'i5-1135g7', label: 'Intel Core i5-1135G7' },
-  { id: 'ryzen5-7600x', label: 'AMD Ryzen 5 7600X' },
-  { id: 'i5-14600k', label: 'Intel Core i5-14600K' },
-];
+interface PcPartRow {
+  pcpart_id: string;
+  pcpart_name: string;
+  pcpart_category: string | null;
+  pcpart_benchmark_score: number | null;
+}
 
-const GPU_OPTIONS: PartOption[] = [
-  { id: 'iris-xe', label: 'Intel Iris Xe' },
-  { id: 'rtx-4060', label: 'NVIDIA GeForce RTX 4060' },
-  { id: 'rtx-4070-super', label: 'NVIDIA GeForce RTX 4070 Super' },
-];
-
-const RESOLUTION_OPTIONS: PartOption[] = [
-  { id: '1080p', label: '1080p Resolution' },
-  { id: '1440p', label: '1440p Resolution' },
-  { id: '4k', label: '4K Resolution' },
-];
-
-const OPTIONS: Record<FieldKey, PartOption[]> = {
-  cpu: CPU_OPTIONS,
-  gpu: GPU_OPTIONS,
-  resolution: RESOLUTION_OPTIONS,
-};
-
-const FIELD_META: Record<FieldKey, { label: string; placeholder: string }> = {
-  cpu: { label: 'CPU', placeholder: 'Choose a CPU...' },
-  gpu: { label: 'GPU', placeholder: 'Choose a GPU...' },
-  resolution: { label: 'Resolution', placeholder: 'Choose a resolution...' },
-};
-
-const BREAKDOWN_LEGEND: { range: string; label: string; tier: BalanceTier }[] = [
-  { range: '0-10%', label: 'Excellent balance, optimal performance', tier: 'excellent' },
-  { range: '10-20%', label: 'Good balance, minor bottleneck', tier: 'good' },
-  { range: '20-30%', label: 'Noticeable bottleneck, upgrade recommended', tier: 'noticeable' },
-  { range: '30%+', label: 'Significant bottleneck, upgrade needed', tier: 'poor' },
-];
-
-const SAMPLE_RESULT: BottleneckResult = {
-  percentage: 66,
-  label: 'Poor Balance',
-  cpuLoad: 95,
-  gpuLoad: 55,
-  explanation:
-    'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nunc vel nisi tristique, viverra ipsum vel, mollis lacus. Morbi varius, erat eget convallis rutrum, nulla eros laoreet augue, non congue nibh tortor id.',
-};
-
-const getTier = (percentage: number): BalanceTier => {
-  if (percentage <= 10) return 'excellent';
-  if (percentage <= 20) return 'good';
-  if (percentage <= 30) return 'noticeable';
-  return 'poor';
+const FIELD_META: Record<FieldKey, { label: string; placeholder: string; category: string }> = {
+  cpu: { label: 'CPU', placeholder: 'Choose a CPU...', category: 'CPU' },
+  gpu: { label: 'GPU', placeholder: 'Choose a GPU...', category: 'GPU' },
 };
 
 interface SearchSelectProps {
   field: FieldKey;
+  options: PartOption[];
   value: string;
   isOpen: boolean;
   onOpen: () => void;
@@ -80,10 +40,10 @@ interface SearchSelectProps {
   onSelect: (option: PartOption) => void;
 }
 
-const SearchSelect: React.FC<SearchSelectProps> = ({ field, value, isOpen, onOpen, onClose, onTyping, onSelect }) => {
+const SearchSelect: React.FC<SearchSelectProps> = ({ field, options, value, isOpen, onOpen, onClose, onTyping, onSelect }) => {
   const meta = FIELD_META[field];
   const query = value.trim().toLowerCase();
-  const suggestions = query ? OPTIONS[field].filter((o) => o.label.toLowerCase().includes(query)) : OPTIONS[field];
+  const suggestions = query ? options.filter((o) => o.label.toLowerCase().includes(query)) : options;
 
   return (
     <>
@@ -120,37 +80,77 @@ const SearchSelect: React.FC<SearchSelectProps> = ({ field, value, isOpen, onOpe
 };
 
 export const CalculatorView: React.FC = () => {
-  const [selected, setSelected] = useState<Record<FieldKey, string>>({ cpu: '', gpu: '', resolution: '' });
-  const [text, setText] = useState<Record<FieldKey, string>>({ cpu: '', gpu: '', resolution: '' });
+  const [catalog, setCatalog] = useState<Record<FieldKey, PartOption[]>>({ cpu: [], gpu: [] });
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [selected, setSelected] = useState<Record<FieldKey, PartOption | null>>({ cpu: null, gpu: null });
+  const [text, setText] = useState<Record<FieldKey, string>>({ cpu: '', gpu: '' });
   const [openField, setOpenField] = useState<FieldKey | null>(null);
-  const [result, setResult] = useState<BottleneckResult | null>(null);
+  const [result, setResult] = useState<PerformanceResult | null>(null);
 
-  const canGenerate = selected.cpu !== '' && selected.gpu !== '' && selected.resolution !== '';
+  useEffect(() => {
+    let cancelled = false;
+    setCatalogLoading(true);
+    supabase
+      .from('nb_pcparts')
+      .select('pcpart_id, pcpart_name, pcpart_category, pcpart_benchmark_score')
+      .eq('pcpart_is_published', true)
+      .in('pcpart_category', ['CPU', 'GPU'])
+      .not('pcpart_benchmark_score', 'is', null)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          console.error('[CalculatorView] failed to load catalog:', error);
+          setCatalogLoading(false);
+          return;
+        }
+        const rows = (data ?? []) as PcPartRow[];
+        const toOption = (row: PcPartRow): PartOption => ({
+          id: row.pcpart_id,
+          label: row.pcpart_name,
+          benchmarkScore: row.pcpart_benchmark_score as number,
+        });
+        setCatalog({
+          cpu: rows.filter((r) => r.pcpart_category === 'CPU').map(toOption),
+          gpu: rows.filter((r) => r.pcpart_category === 'GPU').map(toOption),
+        });
+        setCatalogLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const canGenerate = selected.cpu !== null && selected.gpu !== null;
 
   const handleTyping = (field: FieldKey, value: string) => {
     setText((prev) => ({ ...prev, [field]: value }));
     setOpenField(field);
     if (value.trim() === '') {
-      setSelected((prev) => ({ ...prev, [field]: '' }));
+      setSelected((prev) => ({ ...prev, [field]: null }));
       return;
     }
-    const match = OPTIONS[field].find((o) => o.label.toLowerCase() === value.toLowerCase());
-    if (match) setSelected((prev) => ({ ...prev, [field]: match.id }));
+    const match = catalog[field].find((o) => o.label.toLowerCase() === value.toLowerCase());
+    if (match) setSelected((prev) => ({ ...prev, [field]: match }));
   };
 
   const handleSelect = (field: FieldKey, option: PartOption) => {
-    setSelected((prev) => ({ ...prev, [field]: option.id }));
+    setSelected((prev) => ({ ...prev, [field]: option }));
     setText((prev) => ({ ...prev, [field]: option.label }));
     setOpenField(null);
   };
 
   const handleGenerate = () => {
-    setResult(SAMPLE_RESULT);
+    if (!selected.cpu || !selected.gpu) return;
+    setResult({
+      cpuScore: selected.cpu.benchmarkScore,
+      gpuScore: selected.gpu.benchmarkScore,
+      performanceScore: Math.round(estimatePerformanceScore(selected.cpu.benchmarkScore, selected.gpu.benchmarkScore)),
+    });
   };
 
   const handleClear = () => {
-    setSelected({ cpu: '', gpu: '', resolution: '' });
-    setText({ cpu: '', gpu: '', resolution: '' });
+    setSelected({ cpu: null, gpu: null });
+    setText({ cpu: '', gpu: '' });
     setOpenField(null);
     setResult(null);
   };
@@ -158,8 +158,8 @@ export const CalculatorView: React.FC = () => {
   return (
     <div className="calculator-view">
       <section className="calculator-header">
-        <h1 className="page-title">Bottleneck Calculator</h1>
-        <p className="page-desc">Pick a CPU and GPU to see which one holds the other back at your target resolution.</p>
+        <h1 className="page-title">Performance Estimator</h1>
+        <p className="page-desc">Pick a CPU and GPU to get an estimated combined performance score.</p>
       </section>
 
       <div className="calculator-layout">
@@ -168,20 +168,20 @@ export const CalculatorView: React.FC = () => {
             <h2 className="card-title">Check Laptop Specs</h2>
             <p className="card-text">
               Press <strong>Ctrl + Shift + Esc</strong> to open <strong>Task Manager</strong>, then go to the{' '}
-              <strong>Performance tab</strong>. There you'll find your <strong>CPU, RAM, and GPU</strong> details.
-            </p>
-            <p className="card-text">
-              To check screen resolution: <strong>Right-click desktop → Display settings</strong>.
+              <strong>Performance tab</strong>. There you'll find your <strong>CPU and GPU</strong> details.
             </p>
           </div>
 
           <div className="info-card">
             <h2 className="card-title">Choose your parts</h2>
 
-            {(['cpu', 'gpu', 'resolution'] as FieldKey[]).map((field) => (
+            {catalogLoading && <p className="field-label">Loading catalog…</p>}
+
+            {(['cpu', 'gpu'] as FieldKey[]).map((field) => (
               <SearchSelect
                 key={field}
                 field={field}
+                options={catalog[field]}
                 value={text[field]}
                 isOpen={openField === field}
                 onOpen={() => setOpenField(field)}
@@ -192,7 +192,7 @@ export const CalculatorView: React.FC = () => {
             ))}
 
             <button className="btn btn-primary full-width" onClick={handleGenerate} disabled={!canGenerate}>
-              Check Bottleneck
+              Estimate Performance
             </button>
             <button className="btn btn-ghost full-width" onClick={handleClear}>
               Clear Selection
@@ -201,46 +201,30 @@ export const CalculatorView: React.FC = () => {
         </div>
 
         <div className="calculator-col">
-          <div className="info-card">
-            <h2 className="card-title">Results Breakdown</h2>
-            <ul className="legend-list">
-              {BREAKDOWN_LEGEND.map((item) => (
-                <li key={item.range}>
-                  <span className={`legend-dot tier-${item.tier}`} />
-                  <span className={`legend-range tier-${item.tier}`}>{item.range}:</span> {item.label}
-                </li>
-              ))}
-            </ul>
-          </div>
-
           <div className="info-card result-card">
             <h2 className="card-title">Result</h2>
 
             {!result ? (
-              <div className="result-empty">Calculate to see results</div>
+              <div className="result-empty">Estimate to see results</div>
             ) : (
               <div className="result-filled">
                 <div>
-                  <span className={`result-percentage tier-${getTier(result.percentage)}`}>{result.percentage}%</span>
-                  <span className={`result-label tier-${getTier(result.percentage)}`}>{result.label}</span>
+                  <span className="result-percentage">{result.performanceScore}</span>
+                  <span className="result-label">Estimated performance score</span>
                 </div>
 
-                <div className="load-row">
-                  <span className="load-label">CPU Load</span>
-                  <div className="load-track">
-                    <div className="load-fill" style={{ width: `${result.cpuLoad}%` }} />
-                  </div>
+                <div className="score-row">
+                  <span className="load-label">CPU score</span>
+                  <span>{result.cpuScore}</span>
                 </div>
-
-                <div className="load-row">
-                  <span className="load-label">GPU Load</span>
-                  <div className="load-track">
-                    <div className="load-fill" style={{ width: `${result.gpuLoad}%` }} />
-                  </div>
+                <div className="score-row">
+                  <span className="load-label">GPU score</span>
+                  <span>{result.gpuScore}</span>
                 </div>
 
                 <div className="ai-explanation">
-                  <span className="ai-explanation-label">AI Explanation</span> of the part. {result.explanation}
+                  Computed as the geometric mean of the CPU and GPU benchmark scores (√(cpu × gpu)) — rewards
+                  balanced builds without ignoring the stronger part entirely.
                 </div>
               </div>
             )}
@@ -257,10 +241,6 @@ export const CalculatorView: React.FC = () => {
           --text: #FFFFFF;
           --text-dim: rgba(255, 255, 255, 0.7);
           --text-faint: rgba(255, 255, 255, 0.45);
-          --tier-excellent: #4ADE80;
-          --tier-good: #60A5FA;
-          --tier-noticeable: #FBBF24;
-          --tier-poor: #FF6B6B;
           --fs-xl: 64px;
           --fs-lg: 24px;
           --fs-md: 18px;
@@ -431,45 +411,6 @@ export const CalculatorView: React.FC = () => {
           margin-top: 12px;
         }
 
-        .legend-list {
-          list-style: none;
-          margin: 0;
-          padding: 0;
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-        }
-
-        .legend-list li {
-          font-size: var(--fs-md);
-          font-weight: var(--fw-regular);
-          color: var(--text-dim);
-          display: flex;
-          align-items: center;
-          gap: 8px;
-        }
-
-        .legend-dot {
-          width: 8px;
-          height: 8px;
-          border-radius: 50%;
-          flex-shrink: 0;
-        }
-
-        .legend-range {
-          font-weight: var(--fw-bold);
-        }
-
-        .tier-excellent { color: var(--tier-excellent); }
-        .tier-good { color: var(--tier-good); }
-        .tier-noticeable { color: var(--tier-noticeable); }
-        .tier-poor { color: var(--tier-poor); }
-
-        .legend-dot.tier-excellent { background: var(--tier-excellent); }
-        .legend-dot.tier-good { background: var(--tier-good); }
-        .legend-dot.tier-noticeable { background: var(--tier-noticeable); }
-        .legend-dot.tier-poor { background: var(--tier-poor); }
-
         .result-card {
           flex: 1;
           display: flex;
@@ -497,18 +438,24 @@ export const CalculatorView: React.FC = () => {
           font-size: var(--fs-xl);
           font-weight: var(--fw-bold);
           display: block;
+          background: var(--gradient);
+          -webkit-background-clip: text;
+          background-clip: text;
+          color: transparent;
         }
 
         .result-label {
           font-size: var(--fs-md);
           font-weight: var(--fw-medium);
           display: block;
+          color: var(--text-dim);
         }
 
-        .load-row {
+        .score-row {
           display: flex;
-          flex-direction: column;
-          gap: 8px;
+          justify-content: space-between;
+          font-size: var(--fs-md);
+          color: var(--text-dim);
         }
 
         .load-label {
@@ -519,20 +466,6 @@ export const CalculatorView: React.FC = () => {
           color: #8CA0FF;
         }
 
-        .load-track {
-          width: 100%;
-          height: 6px;
-          border-radius: 999px;
-          background: rgba(255, 255, 255, 0.1);
-          overflow: hidden;
-        }
-
-        .load-fill {
-          height: 100%;
-          background: var(--gradient);
-          border-radius: 999px;
-        }
-
         .ai-explanation {
           font-size: var(--fs-md);
           font-weight: var(--fw-regular);
@@ -541,11 +474,6 @@ export const CalculatorView: React.FC = () => {
           padding: 12px 16px;
           background: rgba(76, 110, 245, 0.06);
           border-radius: 0 8px 8px 0;
-        }
-
-        .ai-explanation-label {
-          font-weight: var(--fw-bold);
-          color: var(--text);
         }
 
         @media (max-width: 960px) {

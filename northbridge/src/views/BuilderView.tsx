@@ -320,9 +320,9 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
             )}
           </div>
 
-          {builderVM.bottleneck && (
+          {builderVM.performanceScore !== null && (
             <div className="ai-explanation">
-              <strong>Performance Balance</strong> {builderVM.bottleneck.message}
+              <strong>Estimated Performance</strong> This build scores {builderVM.performanceScore} (geometric mean of CPU and GPU benchmark scores).
             </div>
           )}
 
