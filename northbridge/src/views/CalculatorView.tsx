@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import bgImage from '../assets/main bg.png';
 import { supabase } from '../lib/supabaseClient';
-import { estimatePerformanceScore } from '../shared/performanceScore';
+import { estimatePerformanceScore, getPerformanceTier, PERFORMANCE_TIERS } from '../shared/performanceScore';
 
 interface PartOption {
   id: string;
@@ -122,6 +122,11 @@ export const CalculatorView: React.FC = () => {
 
   const canGenerate = selected.cpu !== null && selected.gpu !== null;
 
+  const currentTier = result ? getPerformanceTier(result.performanceScore) : null;
+  const isImbalanced = result
+    ? Math.min(result.cpuScore, result.gpuScore) / Math.max(result.cpuScore, result.gpuScore) < 0.6
+    : false;
+
   const handleTyping = (field: FieldKey, value: string) => {
     setText((prev) => ({ ...prev, [field]: value }));
     setOpenField(field);
@@ -211,6 +216,11 @@ export const CalculatorView: React.FC = () => {
                 <div>
                   <span className="result-percentage">{result.performanceScore}</span>
                   <span className="result-label">Estimated performance score</span>
+                  {currentTier && (
+                    <span className="tier-badge" style={{ borderColor: currentTier.color, color: currentTier.color }}>
+                      {currentTier.label}
+                    </span>
+                  )}
                 </div>
 
                 <div className="score-row">
@@ -226,8 +236,34 @@ export const CalculatorView: React.FC = () => {
                   Computed as the geometric mean of the CPU and GPU benchmark scores (√(cpu × gpu)) — rewards
                   balanced builds without ignoring the stronger part entirely.
                 </div>
+
+                {isImbalanced && (
+                  <div className="ai-explanation">
+                    CPU ({result.cpuScore}) and GPU ({result.gpuScore}) are far apart — the weaker part is holding
+                    the stronger one back. A more evenly matched pair gets more out of the same combined score.
+                  </div>
+                )}
               </div>
             )}
+          </div>
+
+          <div className="info-card">
+            <h2 className="card-title">What the score means</h2>
+            <div className="tier-legend">
+              {PERFORMANCE_TIERS.map((tier, i) => {
+                const next = PERFORMANCE_TIERS[i + 1];
+                const range = next ? `${tier.minScore}–${next.minScore - 1}` : `${tier.minScore}+`;
+                const isCurrent = currentTier?.label === tier.label;
+                return (
+                  <div key={tier.label} className={`legend-row${isCurrent ? ' legend-row-active' : ''}`}>
+                    <span className="legend-swatch" style={{ background: tier.color }} />
+                    <span className="legend-tier-name">{tier.label}</span>
+                    <span className="legend-range">{range}</span>
+                    <span className="legend-desc">{tier.description}</span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
@@ -474,6 +510,78 @@ export const CalculatorView: React.FC = () => {
           padding: 12px 16px;
           background: rgba(76, 110, 245, 0.06);
           border-radius: 0 8px 8px 0;
+        }
+
+        .tier-badge {
+          display: inline-block;
+          margin-top: 8px;
+          font-size: var(--fs-sm);
+          font-weight: var(--fw-medium);
+          letter-spacing: 0.04em;
+          text-transform: uppercase;
+          padding: 4px 12px;
+          border-radius: 999px;
+          border: 1px solid;
+          background: rgba(255, 255, 255, 0.04);
+        }
+
+        .tier-legend {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+
+        .legend-row {
+          display: grid;
+          grid-template-columns: 10px 96px 64px 1fr;
+          align-items: center;
+          gap: 12px;
+          padding: 10px 12px;
+          border-radius: 8px;
+          border: 1px solid transparent;
+        }
+
+        .legend-row-active {
+          background: rgba(255, 255, 255, 0.05);
+          border-color: var(--border-soft);
+        }
+
+        .legend-swatch {
+          width: 10px;
+          height: 10px;
+          border-radius: 999px;
+        }
+
+        .legend-tier-name {
+          font-size: var(--fs-md);
+          font-weight: var(--fw-medium);
+          color: var(--text);
+        }
+
+        .legend-range {
+          font-size: var(--fs-sm);
+          font-weight: var(--fw-regular);
+          color: var(--text-faint);
+        }
+
+        .legend-desc {
+          font-size: var(--fs-sm);
+          font-weight: var(--fw-regular);
+          color: var(--text-dim);
+        }
+
+        @media (max-width: 640px) {
+          .legend-row {
+            grid-template-columns: 10px 1fr;
+            grid-template-areas:
+              "swatch name"
+              "range range"
+              "desc desc";
+          }
+          .legend-swatch { grid-area: swatch; }
+          .legend-tier-name { grid-area: name; }
+          .legend-range { grid-area: range; }
+          .legend-desc { grid-area: desc; }
         }
 
         @media (max-width: 960px) {
