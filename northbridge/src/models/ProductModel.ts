@@ -1,7 +1,10 @@
+export const PART_CATEGORIES = ['CPU', 'GPU', 'Motherboard', 'RAM', 'Storage', 'PSU', 'Case', 'Cooler'] as const;
+export type Category = (typeof PART_CATEGORIES)[number];
+
 export interface Product {
   id: string;
   name: string;
-  category: 'CPU' | 'GPU' | 'Motherboard' | 'RAM' | 'Storage' | 'PSU' | 'Case' | 'Cooler';
+  category: Category;
   price: number;
   specs: Record<string, string>;
   rating: number;

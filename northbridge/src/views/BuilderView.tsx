@@ -1,67 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
-import type { Product as CatalogProduct } from '../models/ProductModel';
-import { supabase } from '../lib/supabaseClient';
-import { parsePcpartSpecs } from '../shared/pcpartSpecs';
+import type { Product, Category } from '../models/ProductModel';
+import { PART_CATEGORIES } from '../models/ProductModel';
+import { fetchCatalog } from '../shared/catalog';
+import { backtrackSearch, fetchPortsForDomains, pairCompatible, pruneDomains, type Assignment, type Domains } from '../shared/constraintSolver';
+import type { PortsByPart } from '../shared/compatibility';
+import { estimatePerformanceScore } from '../shared/performanceScore';
 import bgImage from '../assets/main bg.png';
 
 interface BuilderViewProps {
   builderVM: ReturnType<typeof useBuilderViewModel>;
 }
 
-type Category = 'CPU' | 'GPU' | 'Motherboard' | 'RAM' | 'Storage' | 'PSU' | 'Case' | 'Cooler';
-
-interface Product {
-  id: string;
-  category: Category;
-  brand: string;
-  name: string;
-  spec: string;
-  price: number;
-  socket?: string;
-  ramType?: string;
-  igpu?: boolean;
-  wattage?: string;
-  recommendedPsu?: string;
-  benchmarkScore?: number;
-}
-
-const CATEGORIES: Category[] = ['CPU', 'GPU', 'Motherboard', 'RAM', 'Storage', 'PSU', 'Case', 'Cooler'];
-
-interface PcPartRow {
-  pcpart_id: string;
-  pcpart_name: string;
-  pcpart_brand: string | null;
-  pcpart_specs: string | null;
-  pcpart_price: number;
-  pcpart_category: string | null;
-  pcpart_benchmark_score: number | null;
-}
+const CATEGORIES: Category[] = [...PART_CATEGORIES];
 
 // Real pcpart_specs has no single pre-formatted display line (unlike the old
 // mock data's "spec" string) - synthesize one from the first couple of real
 // spec entries, e.g. "Cores: 6 · Socket: AM5". Only feeds this card's
 // subtitle text, doesn't affect any compatibility logic.
-function specLineFrom(specs: { label: string; value: string }[]): string {
-  return specs.slice(0, 2).map((s) => `${s.label}: ${s.value}`).join(' · ');
-}
-
-function rowToProduct(row: PcPartRow): Product {
-  const specs = parsePcpartSpecs(row.pcpart_specs);
-  const byLabel = new Map(specs.map((s) => [s.label, s.value]));
-  return {
-    id: row.pcpart_id,
-    category: (row.pcpart_category ?? 'Other') as Category,
-    brand: row.pcpart_brand ?? '',
-    name: row.pcpart_name,
-    spec: specLineFrom(specs),
-    price: row.pcpart_price,
-    socket: byLabel.get('Socket'),
-    ramType: byLabel.get('Memory Type'),
-    wattage: byLabel.get('Wattage'),
-    recommendedPsu: byLabel.get('Recommended PSU'),
-    benchmarkScore: row.pcpart_benchmark_score ?? undefined,
-  };
+function specLineFrom(specs: Record<string, string>): string {
+  return Object.entries(specs).slice(0, 2).map(([label, value]) => `${label}: ${value}`).join(' · ');
 }
 
 const USE_CASES = ['Gaming', 'Office', 'Personal', 'Editing'] as const;
@@ -78,7 +36,7 @@ const emptySlots = () =>
 const emptyText = () =>
   Object.fromEntries(CATEGORIES.map((c) => [c, ''])) as Record<Category, string>;
 
-const productLabel = (p: Product) => `${p.brand} ${p.name} — ₱${p.price.toLocaleString('en-PH')}`;
+const productLabel = (p: Product) => `${[p.brand, p.name].filter(Boolean).join(' ')} — ₱${p.price.toLocaleString('en-PH')}`;
 
 const textFromSlots = (s: Record<Category, SlotState>): Record<Category, string> =>
   Object.fromEntries(CATEGORIES.map((c) => [c, s[c].chosen ? productLabel(s[c].chosen as Product) : ''])) as Record<Category, string>;
@@ -95,25 +53,29 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   const [openAltExplain, setOpenAltExplain] = useState<Record<string, boolean>>({});
   const [catalog, setCatalog] = useState<Product[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
+  const [portsByPart, setPortsByPart] = useState<PortsByPart | null>(null);
+  const [fixSuggestions, setFixSuggestions] = useState<Partial<Record<Category, Product>>>({});
 
   useEffect(() => {
     let cancelled = false;
     setCatalogLoading(true);
-    supabase
-      .from('nb_pcparts')
-      .select('pcpart_id, pcpart_name, pcpart_brand, pcpart_specs, pcpart_price, pcpart_category, pcpart_benchmark_score')
-      .eq('pcpart_is_published', true)
-      .in('pcpart_category', CATEGORIES)
-      .then(({ data, error }) => {
-        if (cancelled) return;
-        if (error) {
-          console.error('[BuilderView] failed to load catalog:', error);
-          setCatalogLoading(false);
-          return;
-        }
-        setCatalog((data ?? []).map((row) => rowToProduct(row as PcPartRow)));
+    fetchCatalog({ categories: CATEGORIES }).then(async ({ data, error }) => {
+      if (cancelled) return;
+      if (error) {
+        console.error('[BuilderView] failed to load catalog:', error);
         setCatalogLoading(false);
-      });
+        return;
+      }
+      const products = data ?? [];
+      setCatalog(products);
+      const domains: Domains = Object.fromEntries(
+        CATEGORIES.map((cat) => [cat, products.filter((p) => p.category === cat)])
+      );
+      const ports = await fetchPortsForDomains(domains);
+      if (cancelled) return;
+      setPortsByPart(ports);
+      setCatalogLoading(false);
+    });
     return () => {
       cancelled = true;
     };
@@ -121,53 +83,92 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
 
   const productsOf = (cat: Category) => catalog.filter((p) => p.category === cat);
 
+  // Everything currently chosen in another category, for live forward-
+  // checking - "which candidates in `cat` are still consistent with what's
+  // already picked everywhere else."
+  const chosenOthers = (excludeCat: Category): Product[] =>
+    CATEGORIES.filter((c) => c !== excludeCat)
+      .map((c) => slots[c].chosen)
+      .filter((p): p is Product => p !== null);
+
+  const availableProductsOf = (cat: Category): Product[] => {
+    const base = productsOf(cat);
+    if (!portsByPart) return base;
+    const others = chosenOthers(cat);
+    if (others.length === 0) return base;
+    return base.filter((candidate) => others.every((other) => pairCompatible(portsByPart, candidate, other)));
+  };
+
   // Single place that pushes a local pick into useBuilderViewModel's
   // selectedParts, so the consolidated compatibility checker there always
   // sees whatever is actually shown in this view - regardless of whether it
   // got there via manual entry, Generate Build, or swapping to an
-  // alternative (previously only manual entry synced at all).
+  // alternative (previously only manual entry synced at all). Now a
+  // straight passthrough since catalog entries already are CatalogProduct.
   const syncToBuilder = (cat: Category, product: Product | null) => {
     if (!product) {
       builderVM.removePart(cat);
       return;
     }
-    builderVM.selectPart(cat, {
-      id: product.id,
-      name: product.name,
-      category: product.category,
-      price: product.price,
-      specs: {
-        ...(product.socket ? { Socket: product.socket } : {}),
-        ...(product.ramType ? { 'Memory Type': product.ramType } : {}),
-        ...(product.wattage ? { Wattage: product.wattage } : {}),
-        ...(product.recommendedPsu ? { 'Recommended PSU': product.recommendedPsu } : {}),
-        ...(product.spec ? { Spec: product.spec } : {}),
-      },
-      rating: 0,
-      ...(product.benchmarkScore !== undefined ? { benchmarkScore: product.benchmarkScore } : {}),
-    } satisfies CatalogProduct);
+    builderVM.selectPart(cat, product);
   };
 
   const rankPool = (cat: Category, target: number) => {
     let pool = productsOf(cat);
     if (brandFilter.trim()) {
-      const filtered = pool.filter((p) => p.brand.toLowerCase().includes(brandFilter.toLowerCase()));
+      const filtered = pool.filter((p) => (p.brand ?? '').toLowerCase().includes(brandFilter.toLowerCase()));
       if (filtered.length) pool = filtered;
     }
     return [...pool].sort((a, b) => Math.abs(a.price - target) - Math.abs(b.price - target));
   };
 
-  const CATEGORY_WEIGHTS: Record<Category, number> = {
-    CPU: 0.16, GPU: 0.36, Motherboard: 0.11, RAM: 0.08, Storage: 0.08, PSU: 0.08, Case: 0.07, Cooler: 0.06,
-  };
-
+  // Real auto-build: CSP search over every category at once, rather than
+  // the old per-category price-proximity-to-target-share heuristic (which
+  // had no idea whether the parts it picked were even compatible). Domains
+  // are arc-consistency-pruned first (dropping candidates with zero
+  // compatible partner elsewhere), then backtrackSearch maximizes the
+  // geomean CPU/GPU performance score.
   const handleGenerate = () => {
+    if (!portsByPart) return;
+
+    const domains: Domains = Object.fromEntries(
+      CATEGORIES.map((cat) => {
+        let pool = productsOf(cat);
+        if (brandFilter.trim()) {
+          const filtered = pool.filter((p) => (p.brand ?? '').toLowerCase().includes(brandFilter.toLowerCase()));
+          if (filtered.length) pool = filtered;
+        }
+        return [cat, pool];
+      })
+    );
+
+    const pruned = pruneDomains(domains, portsByPart);
+    const objective = (assignment: Assignment) => {
+      const cpuScore = assignment.CPU?.benchmarkScore;
+      const gpuScore = assignment.GPU?.benchmarkScore;
+      return cpuScore && gpuScore ? estimatePerformanceScore(cpuScore, gpuScore) : 0;
+    };
+
+    // Maximize performance within budget; if literally nothing compatible
+    // fits the budget, fall back to the best compatible build regardless of
+    // budget so the existing over-budget warning can surface instead of an
+    // empty result.
+    let result = backtrackSearch(pruned, portsByPart, { budget, objective });
+    if (!result.assignment) {
+      result = backtrackSearch(pruned, portsByPart, { objective });
+    }
+
     const next = { ...slots };
     CATEGORIES.forEach((cat) => {
-      const target = budget * CATEGORY_WEIGHTS[cat];
-      const ranked = rankPool(cat, target);
-      next[cat] = { chosen: ranked[0] ?? null, alternatives: ranked.slice(1, 4), source: 'ai' };
-      syncToBuilder(cat, next[cat].chosen);
+      const chosen = result.assignment?.[cat] ?? null;
+      const alternatives = chosen
+        ? [...(pruned[cat] ?? [])]
+            .filter((p) => p.id !== chosen.id)
+            .sort((a, b) => Math.abs(a.price - chosen.price) - Math.abs(b.price - chosen.price))
+            .slice(0, 3)
+        : [];
+      next[cat] = { chosen, alternatives, source: 'ai' };
+      syncToBuilder(cat, chosen);
     });
     setSlots(next);
     setPartInputText(textFromSlots(next));
@@ -209,8 +210,9 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
 
   const suggestionsFor = (cat: Category) => {
     const value = partInputText[cat]?.trim().toLowerCase() ?? '';
-    if (!value) return productsOf(cat);
-    return productsOf(cat).filter((p) => productLabel(p).toLowerCase().includes(value));
+    const available = availableProductsOf(cat);
+    if (!value) return available;
+    return available.filter((p) => productLabel(p).toLowerCase().includes(value));
   };
 
   const handleSuggestionPick = (cat: Category, product: Product) => {
@@ -235,6 +237,39 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   const overBudget = totalPrice > budget;
 
   const compatibilityIssues = builderVM.compatibilities;
+
+  // When something's incompatible, ask the CSP solver (scoped to one
+  // category at a time, others held fixed) whether a same-slot swap would
+  // resolve it. Only categories whose current pick actually falls outside
+  // its own live-pruned domain get a suggestion.
+  useEffect(() => {
+    if (compatibilityIssues.length === 0 || !portsByPart) {
+      setFixSuggestions({});
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const next: Partial<Record<Category, Product>> = {};
+      for (const cat of CATEGORIES) {
+        const chosen = slots[cat].chosen;
+        if (!chosen) continue;
+        const stillValid = availableProductsOf(cat).some((p) => p.id === chosen.id);
+        if (stillValid) continue;
+        const fix = await builderVM.suggestFix(cat, productsOf(cat));
+        if (cancelled) return;
+        if (fix && fix.id !== chosen.id) next[cat] = fix;
+      }
+      if (!cancelled) setFixSuggestions(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [compatibilityIssues, slots, portsByPart]);
+
+  const handleApplyFix = (cat: Category) => {
+    const fix = fixSuggestions[cat];
+    if (fix) handleManualPick(cat, fix.id);
+  };
 
   const confidenceScore = filledSlots.length
     ? Math.max(8, Math.min(100, 100 - compatibilityIssues.length * 18 - (overBudget ? 20 : 0)))
@@ -382,8 +417,8 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
                   <>
                     <div className="part-row">
                       <div className="part-info">
-                        <span className="part-name">{chosen.brand} {chosen.name}</span>
-                        <span className="part-spec">{chosen.spec}</span>
+                        <span className="part-name">{chosen.brand ? `${chosen.brand} ` : ''}{chosen.name}</span>
+                        <span className="part-spec">{specLineFrom(chosen.specs)}</span>
                       </div>
                       <span className="part-price">₱{chosen.price.toLocaleString('en-PH')}</span>
                       <button className="info-btn" onClick={() => toggleExplain(explainKey)}>i</button>
@@ -392,6 +427,19 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
                     {openExplain[explainKey] && (
                       <div className="ai-explanation">
                         <strong>AI Explanation</strong> lorem ipmsum kinemberlu {useCase.toLowerCase()} build at this budget tier.
+                      </div>
+                    )}
+
+                    {fixSuggestions[cat] && (
+                      <div className="issues-banner">
+                        <span className="issues-icon">!</span>
+                        <div>
+                          <strong>Suggested fix</strong>
+                          <p className="alt-desc">
+                            Swap to {fixSuggestions[cat]!.name} (₱{fixSuggestions[cat]!.price.toLocaleString('en-PH')}) to resolve a compatibility issue with this build.
+                          </p>
+                          <button className="update-btn" onClick={() => handleApplyFix(cat)}>Apply fix</button>
+                        </div>
                       </div>
                     )}
 

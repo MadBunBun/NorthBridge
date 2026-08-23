@@ -1,19 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
-import type { Product } from '../models/ProductModel';
+import type { Category, Product } from '../models/ProductModel';
+import { PART_CATEGORIES } from '../models/ProductModel';
 import type { SavedBuild } from '../models/BuildModel';
 import { supabase } from '../lib/supabaseClient';
 import { estimatePerformanceScore } from '../shared/performanceScore';
+import { applicableConstraints, buildPortsByPart, checkConstraint, type PortRow } from '../shared/compatibility';
+import { backtrackSearch, fetchPortsForDomains, type Domains } from '../shared/constraintSolver';
 
-const INITIAL_PARTS: Record<string, Product | null> = {
-  CPU: null,
-  GPU: null,
-  Motherboard: null,
-  RAM: null,
-  Storage: null,
-  PSU: null,
-  Case: null,
-  Cooler: null
-};
+const INITIAL_PARTS: Record<string, Product | null> = Object.fromEntries(
+  PART_CATEGORIES.map((category) => [category, null])
+);
 
 export function useBuilderViewModel(onBuildSaved?: () => void) {
   const [buildName, setBuildName] = useState('My Custom Build');
@@ -64,67 +60,66 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
 
   const checkCompatibility = async () => {
     const requestId = ++compatibilityRequestRef.current;
-    const issues: string[] = [];
-    const cpu = selectedParts.CPU;
-    const mobo = selectedParts.Motherboard;
-    const gpu = selectedParts.GPU;
-    const ram = selectedParts.RAM;
-    const psu = selectedParts.PSU;
 
-    // Socket matching - backed by the real nb_component_ports knowledge
-    // graph (both CPU and Motherboard sockets are written there by
-    // scripts/scrape/ontology.mjs) rather than comparing spec strings
-    // directly. If either part has no graph data yet (e.g. hasn't been
-    // reached by a scrape run), the check is skipped rather than guessing -
-    // same precision-over-recall convention as the rest of this pipeline.
-    if (cpu && mobo) {
+    // Every currently-applicable constraint (Socket, Memory Type, Form
+    // Factor, Wattage, GPU Clearance - see shared/compatibility.ts) is
+    // checked off ONE batched nb_component_ports query, rather than one
+    // hand-written query per rule.
+    let issues: string[] = [];
+    const applicable = applicableConstraints(selectedParts);
+    if (applicable.length > 0) {
+      const kindNames = Array.from(new Set(applicable.map((a) => a.def.kindName)));
+      const partIds = Array.from(new Set(applicable.flatMap((a) => [a.partA.id, a.partB.id])));
       const { data } = await supabase
         .from('nb_component_ports')
-        .select('pcpart_id, port_value')
-        .eq('kind_name', 'Socket')
-        .in('pcpart_id', [cpu.id, mobo.id]);
+        .select('pcpart_id, kind_name, port_value, port_numeric_value, role')
+        .in('kind_name', kindNames)
+        .in('pcpart_id', partIds);
       if (requestId !== compatibilityRequestRef.current) return; // a newer selection has since started
 
-      const socketByPart = new Map((data ?? []).map((row) => [row.pcpart_id, row.port_value]));
-      const cpuSocket = socketByPart.get(cpu.id);
-      const moboSocket = socketByPart.get(mobo.id);
-      if (cpuSocket && moboSocket && cpuSocket !== moboSocket) {
-        issues.push(`${cpu.name} uses socket ${cpuSocket}, but ${mobo.name} uses socket ${moboSocket}.`);
-      }
+      const portsByPart = buildPortsByPart((data ?? []) as PortRow[]);
+      issues = applicable
+        .map(({ def, partA, partB }) => checkConstraint(def, portsByPart, partA, partB))
+        .filter((issue): issue is string => issue !== null);
     }
-
-    // Memory-type matching
-    if (mobo && ram && mobo.specs['Memory Type'] !== ram.specs['Memory Type']) {
-      issues.push(
-        `${mobo.name} takes ${mobo.specs['Memory Type']} memory, but ${ram.name} is ${ram.specs['Memory Type']}.`
-      );
-    }
-
-    // Power supply estimation
-    if (gpu && psu) {
-      const psuWattageMatch = psu.specs.Wattage?.match(/\d+/);
-      const recommendedPSUMatch = gpu.specs['Recommended PSU']?.match(/\d+/);
-      if (psuWattageMatch && recommendedPSUMatch) {
-        const psuW = parseInt(psuWattageMatch[0], 10);
-        const reqW = parseInt(recommendedPSUMatch[0], 10);
-        if (psuW < reqW) {
-          issues.push(`${gpu.name} recommends a ${reqW}W power supply, but your selected PSU (${psu.name}) is only ${psuW}W.`);
-        }
-      }
-    }
-
     setCompatibilities(issues);
 
     // Estimated performance: geometric mean of CPU/GPU benchmark scores. Scores
     // come from real nb_pcparts.pcpart_benchmark_score (via BuilderView's catalog
     // fetch), populated by the weekly nanoreview benchmark scrape.
-    const cpuScore = cpu?.benchmarkScore;
-    const gpuScore = gpu?.benchmarkScore;
+    const cpuScore = selectedParts.CPU?.benchmarkScore;
+    const gpuScore = selectedParts.GPU?.benchmarkScore;
     if (cpuScore !== undefined && gpuScore !== undefined && cpuScore > 0 && gpuScore > 0) {
       setPerformanceScore(Math.round(estimatePerformanceScore(cpuScore, gpuScore)));
     } else {
       setPerformanceScore(null);
     }
+  };
+
+  // Scoped CSP search for a single slot: given a pool of candidates for
+  // `category`, finds one compatible with every other currently-selected
+  // part, preferring whichever is closest in price to what's there now (so
+  // "fix" reads as a nudge rather than a random swap). Returns null if
+  // nothing in `domain` is compatible with the rest of the build. The
+  // caller (BuilderView) owns fetching the candidate pool - this only needs
+  // enough of the catalog to search, not the whole thing.
+  const suggestFix = async (category: Category, domain: Product[]): Promise<Product | null> => {
+    const domains: Domains = { [category]: domain };
+    for (const [cat, part] of Object.entries(selectedParts)) {
+      if (cat !== category && part) domains[cat as Category] = [part];
+    }
+
+    const portsByPart = await fetchPortsForDomains(domains);
+    const current = selectedParts[category];
+    const result = backtrackSearch(domains, portsByPart, {
+      scope: [category],
+      objective: (assignment) => {
+        const candidate = assignment[category];
+        if (!current || !candidate) return 0;
+        return -Math.abs(candidate.price - current.price);
+      },
+    });
+    return result.assignment?.[category] ?? null;
   };
 
   const saveBuild = () => {
@@ -156,6 +151,7 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     totalPrice,
     compatibilities,
     performanceScore,
+    suggestFix,
     saveBuild
   };
 }

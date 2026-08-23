@@ -175,7 +175,7 @@ function mergeSpecs(existingSpecsJson, newEntries) {
 async function upsertPorts(pcpartId, entries) {
   const { error } = await supabaseAdmin.from('nb_component_ports').upsert(
     entries.map((e) => ({ pcpart_id: pcpartId, kind_name: e.label, port_value: e.value })),
-    { onConflict: 'pcpart_id,kind_name' }
+    { onConflict: 'pcpart_id,kind_name,port_value' }
   );
   if (error) console.error(`[ontology] failed to upsert ports for ${pcpartId}:`, error);
 }

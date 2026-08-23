@@ -81,6 +81,8 @@ const CATEGORY_SPEC_FIELDS: Record<string, string[]> = {
     'Side Panel',
     'Fan Support',
     'Motherboard Support',
+    'Supported Form Factors',
+    'Max GPU Length (mm)',
     'Included Fans',
     'Radiator Support',
     'Front I/O',
