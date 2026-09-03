@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import bgImage from '../assets/main bg.png';
 import { supabase } from '../lib/supabaseClient';
 import { estimatePerformanceScore, getPerformanceTier, PERFORMANCE_TIERS } from '../shared/performanceScore';
+import { fetchCatalog } from '../shared/catalog';
 
 interface PartOption {
   id: string;
@@ -16,12 +17,19 @@ interface PerformanceResult {
 }
 
 type FieldKey = 'cpu' | 'gpu';
+type CalculatorTab = 'performance' | 'wattage';
 
 interface PcPartRow {
   pcpart_id: string;
   pcpart_name: string;
   pcpart_category: string | null;
   pcpart_benchmark_score: number | null;
+}
+
+interface PsuOption {
+  id: string;
+  name: string;
+  capacity: number;
 }
 
 const FIELD_META: Record<FieldKey, { label: string; placeholder: string; category: string }> = {
@@ -80,12 +88,15 @@ const SearchSelect: React.FC<SearchSelectProps> = ({ field, options, value, isOp
 };
 
 export const CalculatorView: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<CalculatorTab>('performance');
   const [catalog, setCatalog] = useState<Record<FieldKey, PartOption[]>>({ cpu: [], gpu: [] });
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [selected, setSelected] = useState<Record<FieldKey, PartOption | null>>({ cpu: null, gpu: null });
   const [text, setText] = useState<Record<FieldKey, string>>({ cpu: '', gpu: '' });
   const [openField, setOpenField] = useState<FieldKey | null>(null);
   const [result, setResult] = useState<PerformanceResult | null>(null);
+  const [wattageInput, setWattageInput] = useState({ cpu: '', gpu: '', system: '' });
+  const [psuInventory, setPsuInventory] = useState<PsuOption[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,6 +126,28 @@ export const CalculatorView: React.FC = () => {
         });
         setCatalogLoading(false);
       });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchCatalog({ categories: ['PSU'] }).then(({ data, error }) => {
+      if (cancelled) return;
+      if (error) {
+        console.error('[CalculatorView] failed to load PSU inventory:', error);
+        return;
+      }
+      const inventory = (data ?? [])
+        .map((product) => {
+          const wattage = Object.values(product.specs).join(' ').match(/(\d{3,4})\s*W(?:atts?)?/i);
+          return wattage ? { id: product.id, name: product.name, capacity: Number(wattage[1]) } : null;
+        })
+        .filter((product): product is PsuOption => product !== null)
+        .sort((a, b) => a.capacity - b.capacity);
+      setPsuInventory(inventory);
+    });
     return () => {
       cancelled = true;
     };
@@ -160,14 +193,50 @@ export const CalculatorView: React.FC = () => {
     setResult(null);
   };
 
+  const totalWattage = Number(wattageInput.cpu || 0) + Number(wattageInput.gpu || 0) + Number(wattageInput.system || 0);
+  const calculatedTDP = Math.ceil((totalWattage * 1.2) / 50) * 50;
+  const hasCalculatedWattage = Object.values(wattageInput).some((value) => value !== '');
+  const suitablePsuInventory = psuInventory.filter((product) => product.capacity >= calculatedTDP);
+  const recommendedPsu = suitablePsuInventory[0] ?? null;
+
+  const updateWattage = (field: keyof typeof wattageInput, value: string) => {
+    const digitsOnly = value.replace(/\D/g, '').slice(0, 3);
+    setWattageInput((previous) => ({ ...previous, [field]: digitsOnly }));
+  };
+
   return (
     <div className="calculator-view">
+      <div className="calculator-tabs topbar-pill" role="tablist" aria-label="Calculator type">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'performance'}
+          className={`calculator-tab${activeTab === 'performance' ? ' active' : ''}`}
+          onClick={() => setActiveTab('performance')}
+        >
+          Performance Estimator
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'wattage'}
+          className={`calculator-tab${activeTab === 'wattage' ? ' active' : ''}`}
+          onClick={() => setActiveTab('wattage')}
+        >
+          Wattage Calculator
+        </button>
+      </div>
+
       <section className="calculator-header">
-        <h1 className="page-title">Performance Estimator</h1>
-        <p className="page-desc">Pick a CPU and GPU to get an estimated combined performance score.</p>
+        <h1 className="page-title">{activeTab === 'performance' ? 'Performance Estimator' : 'Wattage Calculator'}</h1>
+        <p className="page-desc">
+          {activeTab === 'performance'
+            ? 'Pick a CPU and GPU to get an estimated combined performance score.'
+            : "Calculate your system's total TDP based on your component wattages."}
+        </p>
       </section>
 
-      <div className="calculator-layout">
+      {activeTab === 'performance' ? <div className="calculator-layout">
         <div className="calculator-col">
           <div className="info-card">
             <h2 className="card-title">Check Laptop Specs</h2>
@@ -266,7 +335,86 @@ export const CalculatorView: React.FC = () => {
             </div>
           </div>
         </div>
-      </div>
+      </div> : (
+        <>
+          <div className="wattage-layout">
+            <div className="info-card wattage-input-card">
+            <h2 className="card-title">Calculate your system's total power draw.</h2>
+            <p className="card-text">Enter the expected peak draw for your main components and the rest of your system. The calculation includes 20% headroom for power spikes and sustained demand.</p>
+            <p className="card-text">Use exact power ratings for each component found in your component's packaging or the manufacturer's website.</p>
+            <p className="card-text">In putting your system's total wattage, use the following guidelines: </p>
+            <p className="card-text">
+                                     - CPU Cooler: around 5-15W (may vary on cooler model)<br />
+                                     - Motherboard: around 15-80W (may vary on motherboard model)<br />
+                                     - RAM sticks: around ~3-4W each<br />
+                                     - NVME SSD: up to 9W each (PCIe Gen5 can go up to 11W+)<br />
+                                     - SATA SSD: up to 5W each<br />
+                                     - Hard Drives: 5W per drive (2.5" HDDs) or up to 25W per drive (3.5" HDDs)<br />
+                                     - Case Fans: around ~12W<br />
+                                     Account for every component present in your system and add their wattages. Use this as the total system wattage.</p>
+            <label className="field-label" htmlFor="wattage-cpu">CPU wattage</label>
+            <div className="wattage-input-wrap">
+              <input id="wattage-cpu" className="search-select" type="number" min="0" max="999" step="1" inputMode="numeric" placeholder="0" value={wattageInput.cpu} onChange={(event) => updateWattage('cpu', event.target.value)} />
+              <span>W</span>
+            </div>
+
+            <label className="field-label" htmlFor="wattage-gpu">GPU wattage</label>
+            <div className="wattage-input-wrap">
+              <input id="wattage-gpu" className="search-select" type="number" min="0" max="999" step="1" inputMode="numeric" placeholder="0" value={wattageInput.gpu} onChange={(event) => updateWattage('gpu', event.target.value)} />
+              <span>W</span>
+            </div>
+
+            <label className="field-label" htmlFor="wattage-system">Total System Wattage (other PC components)</label>
+            <div className="wattage-input-wrap">
+              <input id="wattage-system" className="search-select" type="number" min="0" max="999" step="1" inputMode="numeric" placeholder="0" value={wattageInput.system} onChange={(event) => updateWattage('system', event.target.value)} />
+              <span>W</span>
+            </div>
+          </div>
+
+            <div className="info-card result-card wattage-result-card">
+            <h2 className="card-title">Calculated System TDP</h2>
+            <div className="result-filled">
+              <div>
+                <span className="result-percentage">{calculatedTDP}W</span>
+                <span className="result-label">Total calculated system TDP</span>
+              </div>
+              <div className="score-row">
+                <span className="load-label">Estimated peak draw</span>
+                <span><strong>{totalWattage}W</strong></span>
+              </div>
+              <span className="result-label">The calculation includes 20% headroom for transient spikes and sustained system demand.</span>
+              {hasCalculatedWattage && (
+                <div className="ai-explanation">
+                  Your total power draw was calculated using the following formula: <br />
+                  <strong>Total System Wattage = {wattageInput.cpu} + {wattageInput.gpu} + {wattageInput.system} = Result x 1.2 (20% headroom) = {calculatedTDP} Watts</strong><br />
+                </div>
+              )}
+              {hasCalculatedWattage && (
+                <div className="ai-explanation">
+                  {recommendedPsu ? (
+                    <>
+                      <strong>Suggested power supply: {recommendedPsu.name} ({recommendedPsu.capacity}W)</strong><br />
+                      This is the smallest power supply capacity in the current inventory that meets the calculated
+                      TDP, with room for transient spikes and sustained system demand.
+                    </>
+                  ) : (
+                    <>No power supply in the current inventory meets the calculated TDP of {calculatedTDP}W.</>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+          </div>
+          <div className="info-card wattage-info-card">
+            <h2 className="card-title">Why should I calculate my system's power draw?</h2>
+            <p className="card-text">
+              Electricity is a major part of your system, even if it isn't immediately obvious. Calculating your system's potential power draw beforehand in PC building is essential, as it helps you pick the right power supply for your setup. Picking just the right power supply with enough power ensures that your system stays stable under normal or heavy loads, and none of your components suffer when power fluctuations happen. In PC building, a general rule of thumb is that never get a power supply that is just around the same capacity as your system's power draw. It limits your upgradability, bottlenecks your system when new parts are added, or could become unstable when power issues happen. Your system's power supply should always at least account for 20% headroom that allows for a more stable system and provides room for future hardware upgrades. <br />
+              <br />
+              <strong>Never skip out on your power supply. Skipping out on it and buying a dubious, cheaper alternative can prove to be costly later down the line. Power supplies from reputable brands are always worth the extra penny, and look out for their 80 PLUS certification. This ensures that your power supply is efficient, is able to handle heavy loads and can last for a long time. </strong>
+            </p>
+          </div>
+        </>
+      )}
 
       <style>{`
         :root {
@@ -310,6 +458,31 @@ export const CalculatorView: React.FC = () => {
           margin-bottom: 40px;
         }
 
+        .calculator-tabs {
+          justify-content: center;
+          width: fit-content;
+          margin: 12px auto 40px;
+          padding: 6px;
+          border-radius: 999px;
+        }
+
+        .calculator-tab {
+          border: 0;
+          border-radius: 999px;
+          padding: 12px 24px;
+          background: transparent;
+          color: var(--text-dim);
+          font: inherit;
+          font-size: var(--fs-md);
+          cursor: pointer;
+        }
+
+        .calculator-tab:hover,
+        .calculator-tab.active {
+          color: var(--text);
+          background: var(--gradient);
+        }
+
         .page-title {
           font-size: var(--fs-xl);
           font-weight: var(--fw-bold);
@@ -334,6 +507,33 @@ export const CalculatorView: React.FC = () => {
           display: flex;
           flex-direction: column;
           gap: 24px;
+        }
+
+        .wattage-layout {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 24px;
+          align-items: stretch;
+        }
+
+        .wattage-info-card {
+          margin-top: 24px;
+        }
+
+        .wattage-input-wrap {
+          position: relative;
+        }
+
+        .wattage-input-wrap span {
+          position: absolute;
+          top: 50%;
+          right: 16px;
+          color: var(--text-faint);
+          transform: translateY(-50%);
+        }
+
+        .wattage-input-wrap .search-select {
+          padding-right: 42px;
         }
 
         .info-card {
@@ -587,6 +787,23 @@ export const CalculatorView: React.FC = () => {
         @media (max-width: 960px) {
           .calculator-layout {
             grid-template-columns: 1fr;
+          }
+
+          .wattage-layout {
+            grid-template-columns: 1fr;
+          }
+        }
+
+        @media (max-width: 640px) {
+          .calculator-tabs {
+            width: 100%;
+            box-sizing: border-box;
+          }
+
+          .calculator-tab {
+            flex: 1;
+            padding: 11px 12px;
+            font-size: 14px;
           }
         }
       `}</style>
