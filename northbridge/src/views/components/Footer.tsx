@@ -168,5 +168,6 @@ export const Footer: React.FC<FooterProps> = ({ navigateTo }) => {
         }
       `}</style>
     </>
+    //tangina new edit
   );
 };
