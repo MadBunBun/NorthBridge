@@ -6,6 +6,7 @@ import { fetchCatalog } from '../shared/catalog';
 import { backtrackSearch, fetchPortsForDomains, pairCompatible, pruneDomains, type Assignment, type Domains } from '../shared/constraintSolver';
 import type { PortsByPart } from '../shared/compatibility';
 import { estimatePerformanceScore } from '../shared/performanceScore';
+import { explainComponentChoice, explainAlternativeTradeoff } from '../lib/geminiService';
 import bgImage from '../assets/main bg.png';
 
 interface BuilderViewProps {
@@ -51,6 +52,10 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   const [openExplain, setOpenExplain] = useState<Record<string, boolean>>({});
   const [openAlts, setOpenAlts] = useState<Record<string, boolean>>({});
   const [openAltExplain, setOpenAltExplain] = useState<Record<string, boolean>>({});
+  const [explanations, setExplanations] = useState<Record<string, string>>({});
+  const [explaining, setExplaining] = useState<Record<string, boolean>>({});
+  const [altExplanations, setAltExplanations] = useState<Record<string, string>>({});
+  const [altExplaining, setAltExplaining] = useState<Record<string, boolean>>({});
   const [catalog, setCatalog] = useState<Product[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [portsByPart, setPortsByPart] = useState<PortsByPart | null>(null);
@@ -172,17 +177,30 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
     });
     setSlots(next);
     setPartInputText(textFromSlots(next));
+    setExplanations({});
+    setOpenExplain({});
+    setAltExplanations({});
+    setOpenAltExplain({});
   };
 
   const handleClear = () => {
     setSlots(emptySlots());
     setPartInputText(emptyText());
     setOpenAltExplain({});
+    setOpenExplain({});
+    setExplanations({});
+    setAltExplanations({});
     setOpenSuggestFor(null);
     builderVM.clearBuild();
   };
 
   const handleManualPick = (cat: Category, productId: string) => {
+    setExplanations((prev) => {
+      const next = { ...prev };
+      delete next[cat];
+      return next;
+    });
+    setOpenExplain((prev) => ({ ...prev, [cat]: false }));
     if (!productId) {
       setSlots((prev) => ({ ...prev, [cat]: { chosen: null, alternatives: [], source: null } }));
       setPartInputText((prev) => ({ ...prev, [cat]: '' }));
@@ -221,6 +239,12 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   };
 
   const handleUseAlternative = (cat: Category, index: number) => {
+    setExplanations((prev) => {
+      const next = { ...prev };
+      delete next[cat];
+      return next;
+    });
+    setOpenExplain((prev) => ({ ...prev, [cat]: false }));
     const entry = slots[cat];
     const newChosen = entry.alternatives[index];
     const restored = entry.chosen as Product;
@@ -277,9 +301,58 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   const confidenceLabel =
     confidenceScore === null ? '' : confidenceScore >= 90 ? 'Excellent match' : confidenceScore >= 75 ? 'Good balance' : confidenceScore >= 55 ? 'Workable, with caveats' : 'Needs attention';
 
-  const toggleExplain = (cat: string) => setOpenExplain((p) => ({ ...p, [cat]: !p[cat] }));
+  const toggleExplain = async (cat: Category) => {
+    const isOpening = !openExplain[cat];
+    setOpenExplain((p) => ({ ...p, [cat]: isOpening }));
+
+    const chosen = slots[cat].chosen;
+    if (isOpening && chosen && !explanations[cat]) {
+      setExplaining((p) => ({ ...p, [cat]: true }));
+      try {
+        const text = await explainComponentChoice({
+          category: cat,
+          part: chosen,
+          useCase,
+          budget,
+          pairedWith: {
+            cpu: slots.CPU?.chosen?.name,
+            gpu: slots.GPU?.chosen?.name,
+            mobo: slots.Motherboard?.chosen?.name,
+          },
+        });
+        setExplanations((p) => ({ ...p, [cat]: text }));
+      } catch (err) {
+        console.error('[BuilderView] Component explanation error:', err);
+      } finally {
+        setExplaining((p) => ({ ...p, [cat]: false }));
+      }
+    }
+  };
+
   const toggleAlts = (cat: string) => setOpenAlts((p) => ({ ...p, [cat]: !p[cat] }));
-  const toggleAltExplain = (key: string) => setOpenAltExplain((p) => ({ ...p, [key]: !p[key] }));
+
+  const toggleAltExplain = async (key: string, cat: Category, alt: Product) => {
+    const isOpening = !openAltExplain[key];
+    setOpenAltExplain((p) => ({ ...p, [key]: isOpening }));
+
+    const chosen = slots[cat].chosen;
+    if (isOpening && chosen && !altExplanations[key]) {
+      setAltExplaining((p) => ({ ...p, [key]: true }));
+      try {
+        const text = await explainAlternativeTradeoff({
+          category: cat,
+          chosenPart: chosen,
+          altPart: alt,
+          useCase,
+        });
+        setAltExplanations((p) => ({ ...p, [key]: text }));
+      } catch (err) {
+        console.error('[BuilderView] Alternative explanation error:', err);
+      } finally {
+        setAltExplaining((p) => ({ ...p, [key]: false }));
+      }
+    }
+  };
 
   return (
     <div className="builder-view">
@@ -421,12 +494,17 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
                         <span className="part-spec">{specLineFrom(chosen.specs)}</span>
                       </div>
                       <span className="part-price">₱{chosen.price.toLocaleString('en-PH')}</span>
-                      <button className="info-btn" onClick={() => toggleExplain(explainKey)}>i</button>
+                      <button className={`info-btn ${openExplain[explainKey] ? 'active' : ''}`} onClick={() => toggleExplain(cat)}>i</button>
                     </div>
 
                     {openExplain[explainKey] && (
                       <div className="ai-explanation">
-                        <strong>AI Explanation</strong> lorem ipmsum kinemberlu {useCase.toLowerCase()} build at this budget tier.
+                        <strong>AI Explanation</strong>{' '}
+                        {explaining[explainKey] ? (
+                          <span className="ai-loading">Generating hardware explanation…</span>
+                        ) : (
+                          explanations[explainKey] || 'No explanation available.'
+                        )}
                       </div>
                     )}
 
@@ -458,7 +536,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
                                     <span className="alt-name">{alt.name}</span>
                                     <button
                                       className={`info-btn info-btn-sm ${openAltExplain[altExplainKey] ? 'active' : ''}`}
-                                      onClick={() => toggleAltExplain(altExplainKey)}
+                                      onClick={() => toggleAltExplain(altExplainKey, cat, alt)}
                                     >
                                       i
                                     </button>
@@ -467,7 +545,15 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
 
                                   {openAltExplain[altExplainKey] && (
                                     <p className="alt-desc">
-                                      {alt.price < chosen.price ? 'More budget-friendly' : 'Higher tier'} than the main pick, {Math.abs(Math.round(((alt.price - chosen.price) / chosen.price) * 100))}% {alt.price < chosen.price ? 'less' : 'more'} expensive.
+                                      {altExplaining[altExplainKey] ? (
+                                        <span className="ai-loading">Analyzing trade-off…</span>
+                                      ) : (
+                                        altExplanations[altExplainKey] || (
+                                          <>
+                                            {alt.price < chosen.price ? 'More budget-friendly' : 'Higher tier'} than the main pick, {Math.abs(Math.round(((alt.price - chosen.price) / chosen.price) * 100))}% {alt.price < chosen.price ? 'less' : 'more'} expensive.
+                                          </>
+                                        )
+                                      )}
                                     </p>
                                   )}
 
@@ -893,6 +979,12 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           font-size: 18px;
           font-weight: 400;
           color: rgba(255, 255, 255, 0.75);
+        }
+
+        .ai-loading {
+          color: rgba(255, 255, 255, 0.5);
+          font-style: italic;
+          display: inline-block;
         }
 
         .alt-toggle {
