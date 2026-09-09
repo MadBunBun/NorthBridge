@@ -5,7 +5,7 @@ import logo from '../../assets/logo.svg';
 interface FooterProps {
   navigateTo: (page: PageId) => void;
 }
-
+// commenting for push
 export const Footer: React.FC<FooterProps> = ({ navigateTo }) => {
   const year = new Date().getFullYear();
 
