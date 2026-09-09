@@ -3,6 +3,8 @@ import bgImage from '../assets/main bg.png';
 import { supabase } from '../lib/supabaseClient';
 import { estimatePerformanceScore, getPerformanceTier, PERFORMANCE_TIERS } from '../shared/performanceScore';
 import { fetchCatalog } from '../shared/catalog';
+import { PART_CATEGORIES, type Category, type Product } from '../models/ProductModel';
+import { explainAlternativeTradeoff } from '../lib/geminiService';
 
 interface PartOption {
   id: string;
@@ -17,7 +19,7 @@ interface PerformanceResult {
 }
 
 type FieldKey = 'cpu' | 'gpu';
-type CalculatorTab = 'performance' | 'wattage';
+type CalculatorTab = 'performance' | 'wattage' | 'comparison';
 
 interface PcPartRow {
   pcpart_id: string;
@@ -87,6 +89,88 @@ const SearchSelect: React.FC<SearchSelectProps> = ({ field, options, value, isOp
   );
 };
 
+interface ProductSearchSelectProps {
+  label: string;
+  placeholder: string;
+  options: Product[];
+  value: string;
+  selectedId: string | null;
+  isOpen: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  onTyping: (value: string) => void;
+  onSelect: (option: Product) => void;
+}
+
+const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
+  label,
+  placeholder,
+  options,
+  value,
+  selectedId,
+  isOpen,
+  onOpen,
+  onClose,
+  onTyping,
+  onSelect,
+}) => {
+  const query = value.trim().toLowerCase();
+  const suggestions = query
+    ? options.filter((o) => {
+        const full = `${o.brand ? `${o.brand} ` : ''}${o.name}`.toLowerCase();
+        return full.includes(query);
+      })
+    : options;
+
+  return (
+    <div className="product-search-select-wrap">
+      <label className="field-label">{label}</label>
+      <div className="search-select-wrap">
+        <input
+          type="text"
+          className="search-select"
+          value={value}
+          placeholder={placeholder}
+          onFocus={onOpen}
+          onChange={(e) => onTyping(e.target.value)}
+          onBlur={() => setTimeout(onClose, 140)}
+        />
+        {isOpen && (
+          <div className="search-suggestions">
+            {suggestions.length === 0 ? (
+              <div className="search-suggestion-empty">No components found</div>
+            ) : (
+              suggestions.slice(0, 40).map((product) => {
+                const isSelected = selectedId === product.id;
+                return (
+                  <div
+                    key={product.id}
+                    className={`search-suggestion-item comp-suggestion-item${isSelected ? ' selected' : ''}`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      onSelect(product);
+                    }}
+                  >
+                    <div className="comp-suggestion-title">
+                      {product.brand ? `${product.brand} ` : ''}{product.name}
+                    </div>
+                    <div className="comp-suggestion-meta">
+                      <span className="comp-suggestion-price">₱{product.price.toLocaleString('en-PH')}</span>
+                      {product.benchmarkScore !== undefined && (
+                        <span className="comp-suggestion-score">Score: {product.benchmarkScore}</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export const CalculatorView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<CalculatorTab>('performance');
   const [catalog, setCatalog] = useState<Record<FieldKey, PartOption[]>>({ cpu: [], gpu: [] });
@@ -97,6 +181,19 @@ export const CalculatorView: React.FC = () => {
   const [result, setResult] = useState<PerformanceResult | null>(null);
   const [wattageInput, setWattageInput] = useState({ cpu: '', gpu: '', system: '' });
   const [psuInventory, setPsuInventory] = useState<PsuOption[]>([]);
+
+  // Comparison Module State
+  const [compCategory, setCompCategory] = useState<Category>('CPU');
+  const [compCatalog, setCompCatalog] = useState<Product[]>([]);
+  const [compCatalogLoading, setCompCatalogLoading] = useState(false);
+  const [partA, setPartA] = useState<Product | null>(null);
+  const [partB, setPartB] = useState<Product | null>(null);
+  const [textA, setTextA] = useState('');
+  const [textB, setTextB] = useState('');
+  const [openSelectA, setOpenSelectA] = useState(false);
+  const [openSelectB, setOpenSelectB] = useState(false);
+  const [aiTradeoff, setAiTradeoff] = useState<string | null>(null);
+  const [aiTradeoffLoading, setAiTradeoffLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -204,6 +301,145 @@ export const CalculatorView: React.FC = () => {
     setWattageInput((previous) => ({ ...previous, [field]: digitsOnly }));
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    setCompCatalogLoading(true);
+    fetchCatalog().then(({ data, error }) => {
+      if (cancelled) return;
+      if (error) {
+        console.error('[CalculatorView] failed to load comparison catalog:', error);
+        setCompCatalogLoading(false);
+        return;
+      }
+      setCompCatalog(data ?? []);
+      setCompCatalogLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const categoryProducts = compCatalog.filter((p) => p.category === compCategory);
+
+  const handleCategoryChange = (cat: Category) => {
+    if (cat === compCategory) return;
+    setCompCategory(cat);
+    setPartA(null);
+    setPartB(null);
+    setTextA('');
+    setTextB('');
+    setOpenSelectA(false);
+    setOpenSelectB(false);
+    setAiTradeoff(null);
+  };
+
+  const handleTypingPartA = (val: string) => {
+    setTextA(val);
+    setOpenSelectA(true);
+    if (!val.trim()) {
+      setPartA(null);
+      setAiTradeoff(null);
+      return;
+    }
+    const match = categoryProducts.find(
+      (p) => `${p.brand ? `${p.brand} ` : ''}${p.name}`.toLowerCase() === val.toLowerCase() || p.name.toLowerCase() === val.toLowerCase()
+    );
+    if (match) {
+      setPartA(match);
+      setAiTradeoff(null);
+    }
+  };
+
+  const handleSelectPartA = (product: Product) => {
+    setPartA(product);
+    setTextA(`${product.brand ? `${product.brand} ` : ''}${product.name}`);
+    setOpenSelectA(false);
+    setAiTradeoff(null);
+  };
+
+  const handleTypingPartB = (val: string) => {
+    setTextB(val);
+    setOpenSelectB(true);
+    if (!val.trim()) {
+      setPartB(null);
+      setAiTradeoff(null);
+      return;
+    }
+    const match = categoryProducts.find(
+      (p) => `${p.brand ? `${p.brand} ` : ''}${p.name}`.toLowerCase() === val.toLowerCase() || p.name.toLowerCase() === val.toLowerCase()
+    );
+    if (match) {
+      setPartB(match);
+      setAiTradeoff(null);
+    }
+  };
+
+  const handleSelectPartB = (product: Product) => {
+    setPartB(product);
+    setTextB(`${product.brand ? `${product.brand} ` : ''}${product.name}`);
+    setOpenSelectB(false);
+    setAiTradeoff(null);
+  };
+
+  const handleSwapParts = () => {
+    const tempPart = partA;
+    const tempText = textA;
+    setPartA(partB);
+    setTextA(textB);
+    setPartB(tempPart);
+    setTextB(tempText);
+    setAiTradeoff(null);
+  };
+
+  const handleClearComparison = () => {
+    setPartA(null);
+    setPartB(null);
+    setTextA('');
+    setTextB('');
+    setOpenSelectA(false);
+    setOpenSelectB(false);
+    setAiTradeoff(null);
+  };
+
+  const handleGenerateAiTradeoff = async () => {
+    if (!partA || !partB) return;
+    setAiTradeoffLoading(true);
+    try {
+      const explanation = await explainAlternativeTradeoff({
+        category: compCategory,
+        chosenPart: partA,
+        altPart: partB,
+        useCase: 'Gaming and Intensive Workloads',
+      });
+      setAiTradeoff(explanation);
+    } catch (err) {
+      console.error('[CalculatorView] AI trade-off error:', err);
+      setAiTradeoff('Unable to generate AI trade-off analysis at this time.');
+    } finally {
+      setAiTradeoffLoading(false);
+    }
+  };
+
+  const priceDiff = partA && partB ? partB.price - partA.price : 0;
+  const pricePercentDiff = partA && partB && partA.price > 0
+    ? Math.abs(Math.round((priceDiff / partA.price) * 100))
+    : 0;
+
+  const hasBenchmarks = partA?.benchmarkScore !== undefined && partB?.benchmarkScore !== undefined;
+  const maxBenchmark = hasBenchmarks
+    ? Math.max(partA!.benchmarkScore!, partB!.benchmarkScore!, 1)
+    : 1;
+  const scoreDiff = hasBenchmarks
+    ? partB!.benchmarkScore! - partA!.benchmarkScore!
+    : 0;
+  const scorePercentDiff = hasBenchmarks && partA!.benchmarkScore! > 0
+    ? Math.abs(Math.round((scoreDiff / partA!.benchmarkScore!) * 100))
+    : 0;
+
+  const allSpecKeys = partA && partB
+    ? Array.from(new Set([...Object.keys(partA.specs || {}), ...Object.keys(partB.specs || {})]))
+    : [];
+
   return (
     <div className="calculator-view">
       <div className="calculator-tabs topbar-pill" role="tablist" aria-label="Calculator type">
@@ -225,18 +461,36 @@ export const CalculatorView: React.FC = () => {
         >
           Wattage Calculator
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'comparison'}
+          className={`calculator-tab${activeTab === 'comparison' ? ' active' : ''}`}
+          onClick={() => setActiveTab('comparison')}
+        >
+          Component Comparison
+        </button>
       </div>
 
       <section className="calculator-header">
-        <h1 className="page-title">{activeTab === 'performance' ? 'Performance Estimator' : 'Wattage Calculator'}</h1>
+        <h1 className="page-title">
+          {activeTab === 'performance'
+            ? 'Performance Estimator'
+            : activeTab === 'wattage'
+            ? 'Wattage Calculator'
+            : 'Component Comparison'}
+        </h1>
         <p className="page-desc">
           {activeTab === 'performance'
             ? 'Pick a CPU and GPU to get an estimated combined performance score.'
-            : "Calculate your system's total TDP based on your component wattages."}
+            : activeTab === 'wattage'
+            ? "Calculate your system's total TDP based on your component wattages."
+            : 'Compare two components side-by-side to evaluate specifications, pricing, and benchmark performance.'}
         </p>
       </section>
 
-      {activeTab === 'performance' ? <div className="calculator-layout">
+      {activeTab === 'performance' ? (
+        <div className="calculator-layout">
         <div className="calculator-col">
           <div className="info-card">
             <h2 className="card-title">Check Laptop Specs</h2>
@@ -335,8 +589,9 @@ export const CalculatorView: React.FC = () => {
             </div>
           </div>
         </div>
-      </div> : (
-        <>
+      </div>
+    ) : activeTab === 'wattage' ? (
+      <>
           <div className="wattage-layout">
             <div className="info-card wattage-input-card">
             <h2 className="card-title">Calculate your system's total power draw.</h2>
@@ -414,6 +669,368 @@ export const CalculatorView: React.FC = () => {
             </p>
           </div>
         </>
+      ) : (
+        <div className="comparison-layout">
+          <div className="info-card comparison-selection-card">
+            <h2 className="card-title">Choose category & parts to compare</h2>
+            <p className="card-text">
+              Select any component category, then pick two products from the NorthBridge catalog to inspect side-by-side specs, price variations, and benchmark metrics.
+            </p>
+
+            <div className="comp-category-pills" role="tablist" aria-label="Component category">
+              {PART_CATEGORIES.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`comp-category-pill${compCategory === cat ? ' active' : ''}`}
+                  onClick={() => handleCategoryChange(cat)}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div className="comp-pickers-row">
+              <div className="comp-picker-col">
+                <ProductSearchSelect
+                  label="Component A"
+                  placeholder={`Search or choose a ${compCategory}...`}
+                  options={categoryProducts.filter((p) => p.id !== partB?.id)}
+                  value={textA}
+                  selectedId={partA?.id ?? null}
+                  isOpen={openSelectA}
+                  onOpen={() => setOpenSelectA(true)}
+                  onClose={() => setOpenSelectA(false)}
+                  onTyping={handleTypingPartA}
+                  onSelect={handleSelectPartA}
+                />
+              </div>
+
+              <div className="comp-swap-col">
+                <button
+                  type="button"
+                  className="comp-swap-btn"
+                  title="Swap Component A and Component B"
+                  onClick={handleSwapParts}
+                  disabled={!partA && !partB}
+                >
+                  ⇄
+                </button>
+              </div>
+
+              <div className="comp-picker-col">
+                <ProductSearchSelect
+                  label="Component B"
+                  placeholder={`Search or choose a ${compCategory} to compare...`}
+                  options={categoryProducts.filter((p) => p.id !== partA?.id)}
+                  value={textB}
+                  selectedId={partB?.id ?? null}
+                  isOpen={openSelectB}
+                  onOpen={() => setOpenSelectB(true)}
+                  onClose={() => setOpenSelectB(false)}
+                  onTyping={handleTypingPartB}
+                  onSelect={handleSelectPartB}
+                />
+              </div>
+            </div>
+
+            <div className="comp-controls-footer">
+              <span className="comp-catalog-count">
+                {compCatalogLoading
+                  ? 'Loading catalog…'
+                  : `${categoryProducts.length} published ${compCategory}s in catalog`}
+              </span>
+              {(partA || partB) && (
+                <button type="button" className="btn btn-ghost comp-clear-btn" onClick={handleClearComparison}>
+                  Clear Selection
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!partA || !partB ? (
+            <div className="info-card comp-empty-card">
+              <div className="result-empty">
+                {partA && !partB
+                  ? `Component A (${partA.brand ? `${partA.brand} ` : ''}${partA.name}) selected. Choose Component B above to start comparison.`
+                  : !partA && partB
+                  ? `Component B (${partB.brand ? `${partB.brand} ` : ''}${partB.name}) selected. Choose Component A above to start comparison.`
+                  : 'Select both Component A and Component B above to compare their specifications, pricing, and benchmark scores.'}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="comp-cards-grid">
+                {/* Component A Card */}
+                <div className="info-card comp-part-card">
+                  <div className="comp-part-top">
+                    <span className="comp-part-badge">Component A</span>
+                    <span className="comp-stock-tag">{partA.stock !== undefined ? `${partA.stock} in stock` : 'Available'}</span>
+                  </div>
+
+                  {partA.imageUrl ? (
+                    <div className="comp-part-img-wrap">
+                      <img src={partA.imageUrl} alt={partA.name} className="comp-part-img" />
+                    </div>
+                  ) : (
+                    <div className="comp-part-img-wrap comp-part-placeholder">
+                      <span>{partA.category}</span>
+                    </div>
+                  )}
+
+                  <div>
+                    <h3 className="comp-part-name">
+                      {partA.brand ? `${partA.brand} ` : ''}{partA.name}
+                    </h3>
+                  </div>
+
+                  <div className="comp-price-section">
+                    <div className="comp-price-val">₱{partA.price.toLocaleString('en-PH')}</div>
+                    <div className="comp-diff-tag">
+                      {priceDiff === 0 ? (
+                        <span className="diff-badge neutral">Same price</span>
+                      ) : priceDiff > 0 ? (
+                        <span className="diff-badge cheaper">
+                          ₱{Math.abs(priceDiff).toLocaleString('en-PH')} cheaper (-{pricePercentDiff}%)
+                        </span>
+                      ) : (
+                        <span className="diff-badge pricier">
+                          ₱{Math.abs(priceDiff).toLocaleString('en-PH')} more (+{pricePercentDiff}%)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {partA.benchmarkScore !== undefined && (
+                    <div className="comp-benchmark-box">
+                      <div className="comp-benchmark-header">
+                        <span className="load-label">Benchmark Score</span>
+                        <span className="comp-score-num">{partA.benchmarkScore}</span>
+                      </div>
+                      <div className="comp-benchmark-bar-track">
+                        <div
+                          className="comp-benchmark-bar-fill"
+                          style={{ width: `${Math.round(((partA.benchmarkScore ?? 0) / maxBenchmark) * 100)}%` }}
+                        />
+                      </div>
+                      {hasBenchmarks && scoreDiff < 0 && (
+                        <span className="comp-advantage-tag lead">
+                          +{scorePercentDiff}% benchmark lead
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Component B Card */}
+                <div className="info-card comp-part-card">
+                  <div className="comp-part-top">
+                    <span className="comp-part-badge">Component B</span>
+                    <span className="comp-stock-tag">{partB.stock !== undefined ? `${partB.stock} in stock` : 'Available'}</span>
+                  </div>
+
+                  {partB.imageUrl ? (
+                    <div className="comp-part-img-wrap">
+                      <img src={partB.imageUrl} alt={partB.name} className="comp-part-img" />
+                    </div>
+                  ) : (
+                    <div className="comp-part-img-wrap comp-part-placeholder">
+                      <span>{partB.category}</span>
+                    </div>
+                  )}
+
+                  <div>
+                    <h3 className="comp-part-name">
+                      {partB.brand ? `${partB.brand} ` : ''}{partB.name}
+                    </h3>
+                  </div>
+
+                  <div className="comp-price-section">
+                    <div className="comp-price-val">₱{partB.price.toLocaleString('en-PH')}</div>
+                    <div className="comp-diff-tag">
+                      {priceDiff === 0 ? (
+                        <span className="diff-badge neutral">Same price</span>
+                      ) : priceDiff < 0 ? (
+                        <span className="diff-badge cheaper">
+                          ₱{Math.abs(priceDiff).toLocaleString('en-PH')} cheaper (-{pricePercentDiff}%)
+                        </span>
+                      ) : (
+                        <span className="diff-badge pricier">
+                          ₱{Math.abs(priceDiff).toLocaleString('en-PH')} more (+{pricePercentDiff}%)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {partB.benchmarkScore !== undefined && (
+                    <div className="comp-benchmark-box">
+                      <div className="comp-benchmark-header">
+                        <span className="load-label">Benchmark Score</span>
+                        <span className="comp-score-num">{partB.benchmarkScore}</span>
+                      </div>
+                      <div className="comp-benchmark-bar-track">
+                        <div
+                          className="comp-benchmark-bar-fill"
+                          style={{ width: `${Math.round(((partB.benchmarkScore ?? 0) / maxBenchmark) * 100)}%` }}
+                        />
+                      </div>
+                      {hasBenchmarks && scoreDiff > 0 && (
+                        <span className="comp-advantage-tag lead">
+                          +{scorePercentDiff}% benchmark lead
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Gemini AI Trade-off Analysis */}
+              <div className="info-card comp-ai-card">
+                <div className="comp-ai-header">
+                  <div>
+                    <h2 className="card-title" style={{ margin: 0 }}>AI Trade-Off Analysis</h2>
+                    <p className="card-text" style={{ margin: '4px 0 0', fontSize: 'var(--fs-sm)' }}>
+                      Powered by Gemini — evaluates practical workload impact and trade-offs between these two parts.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary comp-ai-btn"
+                    onClick={handleGenerateAiTradeoff}
+                    disabled={aiTradeoffLoading}
+                  >
+                    {aiTradeoffLoading ? 'Analyzing…' : aiTradeoff ? 'Regenerate Analysis' : 'Analyze Trade-Off with Gemini'}
+                  </button>
+                </div>
+
+                {aiTradeoffLoading && (
+                  <div className="ai-explanation">
+                    <span className="ai-loading">Analyzing architectural differences, performance benchmarks, and pricing trade-offs…</span>
+                  </div>
+                )}
+
+                {!aiTradeoffLoading && aiTradeoff && (
+                  <div className="ai-explanation">
+                    {aiTradeoff}
+                  </div>
+                )}
+              </div>
+
+              {/* Detailed Specs Breakdown Table */}
+              <div className="info-card comp-specs-card">
+                <h2 className="card-title">Specifications Breakdown</h2>
+                <div className="comp-table-wrap">
+                  <table className="comp-table">
+                    <thead>
+                      <tr>
+                        <th className="comp-th-label">Specification</th>
+                        <th className="comp-th-val">{partA.brand ? `${partA.brand} ` : ''}{partA.name}</th>
+                        <th className="comp-th-val">{partB.brand ? `${partB.brand} ` : ''}{partB.name}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td className="comp-spec-label">Price</td>
+                        <td className="comp-spec-val">₱{partA.price.toLocaleString('en-PH')}</td>
+                        <td className="comp-spec-val">₱{partB.price.toLocaleString('en-PH')}</td>
+                      </tr>
+                      {partA.brand || partB.brand ? (
+                        <tr>
+                          <td className="comp-spec-label">Brand</td>
+                          <td className="comp-spec-val">{partA.brand || '—'}</td>
+                          <td className="comp-spec-val">{partB.brand || '—'}</td>
+                        </tr>
+                      ) : null}
+                      {partA.benchmarkScore !== undefined || partB.benchmarkScore !== undefined ? (
+                        <tr>
+                          <td className="comp-spec-label">Benchmark Score</td>
+                          <td className="comp-spec-val">{partA.benchmarkScore ?? '—'}</td>
+                          <td className="comp-spec-val">{partB.benchmarkScore ?? '—'}</td>
+                        </tr>
+                      ) : null}
+                      <tr>
+                        <td className="comp-spec-label">Stock Status</td>
+                        <td className="comp-spec-val">{partA.stock !== undefined ? `${partA.stock} units left` : 'Available'}</td>
+                        <td className="comp-spec-val">{partB.stock !== undefined ? `${partB.stock} units left` : 'Available'}</td>
+                      </tr>
+
+                      {allSpecKeys.map((key) => {
+                        const valA = partA.specs?.[key] ?? '—';
+                        const valB = partB.specs?.[key] ?? '—';
+                        const isDiff = valA !== valB && valA !== '—' && valB !== '—';
+
+                        return (
+                          <tr key={key} className={isDiff ? 'comp-row-diff' : ''}>
+                            <td className="comp-spec-label">{key}</td>
+                            <td className={`comp-spec-val${isDiff ? ' comp-val-highlight' : ''}`}>{valA}</td>
+                            <td className={`comp-spec-val${isDiff ? ' comp-val-highlight' : ''}`}>{valB}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Comparison Verdict Summary */}
+              <div className="info-card comp-verdict-card">
+                <h2 className="card-title">Comparison Takeaways</h2>
+                <div className="comp-verdict-grid">
+                  <div className="comp-verdict-item">
+                    <span className="load-label">Price Difference</span>
+                    <p className="card-text" style={{ marginTop: '8px' }}>
+                      {priceDiff === 0 ? (
+                        'Both components are priced identically in the NorthBridge catalog.'
+                      ) : priceDiff > 0 ? (
+                        <>
+                          <strong>{partA.name}</strong> is <strong>₱{Math.abs(priceDiff).toLocaleString('en-PH')} cheaper</strong> ({pricePercentDiff}% less), making it the more budget-friendly option.
+                        </>
+                      ) : (
+                        <>
+                          <strong>{partB.name}</strong> is <strong>₱{Math.abs(priceDiff).toLocaleString('en-PH')} cheaper</strong> ({pricePercentDiff}% less), making it the more budget-friendly option.
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  {hasBenchmarks && (
+                    <div className="comp-verdict-item">
+                      <span className="load-label">Performance Comparison</span>
+                      <p className="card-text" style={{ marginTop: '8px' }}>
+                        {scoreDiff === 0 ? (
+                          'Both parts share identical benchmark ratings.'
+                        ) : scoreDiff > 0 ? (
+                          <>
+                            <strong>{partB.name}</strong> holds a <strong>+{scorePercentDiff}% benchmark advantage</strong> ({partB.benchmarkScore} vs {partA.benchmarkScore}).
+                          </>
+                        ) : (
+                          <>
+                            <strong>{partA.name}</strong> holds a <strong>+{scorePercentDiff}% benchmark advantage</strong> ({partA.benchmarkScore} vs {partB.benchmarkScore}).
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="comp-verdict-item">
+                    <span className="load-label">Value Evaluation</span>
+                    <p className="card-text" style={{ marginTop: '8px' }}>
+                      {hasBenchmarks ? (
+                        partA.benchmarkScore! / partA.price > partB.benchmarkScore! / partB.price ? (
+                          <><strong>{partA.name}</strong> delivers higher performance-per-peso ({(partA.benchmarkScore! / partA.price * 1000).toFixed(2)} pts/k₱ vs {(partB.benchmarkScore! / partB.price * 1000).toFixed(2)} pts/k₱).</>
+                        ) : (
+                          <><strong>{partB.name}</strong> delivers higher performance-per-peso ({(partB.benchmarkScore! / partB.price * 1000).toFixed(2)} pts/k₱ vs {(partA.benchmarkScore! / partA.price * 1000).toFixed(2)} pts/k₱).</>
+                        )
+                      ) : (
+                        'Review the technical specification breakdown above to see interface compatibility, dimensions, and capability differences.'
+                      )}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
       )}
 
       <style>{`
@@ -784,12 +1401,437 @@ export const CalculatorView: React.FC = () => {
           .legend-desc { grid-area: desc; }
         }
 
+        /* Component Comparison Styles */
+        .comparison-layout {
+          display: flex;
+          flex-direction: column;
+          gap: 24px;
+        }
+
+        .comparison-selection-card {
+          position: relative;
+        }
+
+        .comp-category-pills {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin: 20px 0 24px;
+        }
+
+        .comp-category-pill {
+          padding: 8px 20px;
+          border-radius: 999px;
+          border: 1px solid var(--border-soft);
+          background: rgba(255, 255, 255, 0.04);
+          color: var(--text-dim);
+          font-family: inherit;
+          font-size: var(--fs-md);
+          font-weight: var(--fw-medium);
+          cursor: pointer;
+          transition: all 0.2s ease;
+        }
+
+        .comp-category-pill:hover {
+          color: var(--text);
+          border-color: var(--border-strong);
+          background: rgba(255, 255, 255, 0.08);
+        }
+
+        .comp-category-pill.active {
+          color: var(--text);
+          background: var(--gradient);
+          border-color: transparent;
+        }
+
+        .comp-pickers-row {
+          display: grid;
+          grid-template-columns: 1fr auto 1fr;
+          gap: 16px;
+          align-items: flex-end;
+        }
+
+        .comp-picker-col {
+          min-width: 0;
+        }
+
+        .product-search-select-wrap {
+          position: relative;
+        }
+
+        .comp-swap-col {
+          padding-bottom: 2px;
+          display: flex;
+          justify-content: center;
+        }
+
+        .comp-swap-btn {
+          width: 48px;
+          height: 48px;
+          border-radius: 50%;
+          border: 1px solid var(--border-strong);
+          background: #0B0714;
+          color: var(--text);
+          font-size: 20px;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transition: all 0.2s ease;
+        }
+
+        .comp-swap-btn:hover:not(:disabled) {
+          background: var(--gradient);
+          border-color: transparent;
+          transform: rotate(180deg);
+        }
+
+        .comp-swap-btn:disabled {
+          opacity: 0.4;
+          cursor: not-allowed;
+        }
+
+        .comp-suggestion-item {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+
+        .comp-suggestion-item.selected {
+          background: rgba(140, 160, 255, 0.12);
+        }
+
+        .comp-suggestion-title {
+          font-size: var(--fs-md);
+          font-weight: var(--fw-medium);
+          color: var(--text);
+        }
+
+        .comp-suggestion-meta {
+          display: flex;
+          gap: 12px;
+          font-size: var(--fs-sm);
+          color: var(--text-dim);
+        }
+
+        .comp-suggestion-price {
+          color: #8CA0FF;
+          font-weight: var(--fw-medium);
+        }
+
+        .comp-suggestion-score {
+          color: var(--text-faint);
+        }
+
+        .search-suggestion-empty {
+          padding: 16px;
+          font-size: var(--fs-md);
+          color: var(--text-faint);
+          text-align: center;
+        }
+
+        .comp-controls-footer {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-top: 20px;
+          padding-top: 16px;
+          border-top: 1px solid var(--border-soft);
+        }
+
+        .comp-catalog-count {
+          font-size: var(--fs-sm);
+          color: var(--text-faint);
+        }
+
+        .comp-clear-btn {
+          margin: 0;
+          padding: 8px 18px;
+          font-size: var(--fs-sm);
+        }
+
+        .comp-empty-card {
+          margin-top: 8px;
+        }
+
+        .comp-cards-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 24px;
+        }
+
+        .comp-part-card {
+          display: flex;
+          flex-direction: column;
+          gap: 20px;
+        }
+
+        .comp-part-top {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        }
+
+        .comp-part-badge {
+          font-size: var(--fs-sm);
+          font-weight: var(--fw-bold);
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #8CA0FF;
+          padding: 4px 12px;
+          border-radius: 999px;
+          background: rgba(140, 160, 255, 0.12);
+          border: 1px solid rgba(140, 160, 255, 0.25);
+        }
+
+        .comp-stock-tag {
+          font-size: var(--fs-sm);
+          color: var(--text-dim);
+        }
+
+        .comp-part-img-wrap {
+          width: 100%;
+          height: 160px;
+          background: #0B0714;
+          border-radius: 12px;
+          border: 1px solid var(--border-soft);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
+          padding: 12px;
+          box-sizing: border-box;
+        }
+
+        .comp-part-img {
+          max-width: 100%;
+          max-height: 100%;
+          object-fit: contain;
+        }
+
+        .comp-part-placeholder {
+          color: var(--text-faint);
+          font-size: var(--fs-lg);
+          font-weight: var(--fw-medium);
+          letter-spacing: 0.04em;
+          text-transform: uppercase;
+        }
+
+        .comp-part-name {
+          font-size: var(--fs-lg);
+          font-weight: var(--fw-bold);
+          color: var(--text);
+          margin: 0;
+          line-height: 1.3;
+        }
+
+        .comp-price-section {
+          display: flex;
+          align-items: baseline;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+
+        .comp-price-val {
+          font-size: 32px;
+          font-weight: var(--fw-bold);
+          background: var(--gradient);
+          -webkit-background-clip: text;
+          background-clip: text;
+          color: transparent;
+        }
+
+        .diff-badge {
+          font-size: var(--fs-sm);
+          font-weight: var(--fw-medium);
+          padding: 4px 10px;
+          border-radius: 999px;
+          display: inline-block;
+        }
+
+        .diff-badge.cheaper {
+          background: rgba(46, 213, 115, 0.15);
+          color: #2ed573;
+          border: 1px solid rgba(46, 213, 115, 0.3);
+        }
+
+        .diff-badge.pricier {
+          background: rgba(255, 71, 87, 0.15);
+          color: #ff4757;
+          border: 1px solid rgba(255, 71, 87, 0.3);
+        }
+
+        .diff-badge.neutral {
+          background: rgba(255, 255, 255, 0.08);
+          color: var(--text-dim);
+          border: 1px solid var(--border-soft);
+        }
+
+        .comp-benchmark-box {
+          background: #0B0714;
+          border-radius: 12px;
+          border: 1px solid var(--border-soft);
+          padding: 16px;
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+        }
+
+        .comp-benchmark-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: baseline;
+        }
+
+        .comp-score-num {
+          font-size: var(--fs-lg);
+          font-weight: var(--fw-bold);
+          color: var(--text);
+        }
+
+        .comp-benchmark-bar-track {
+          width: 100%;
+          height: 8px;
+          background: rgba(255, 255, 255, 0.08);
+          border-radius: 999px;
+          overflow: hidden;
+        }
+
+        .comp-benchmark-bar-fill {
+          height: 100%;
+          border-radius: 999px;
+          background: var(--gradient);
+          transition: width 0.4s ease;
+        }
+
+        .comp-advantage-tag {
+          font-size: var(--fs-sm);
+          font-weight: var(--fw-medium);
+          color: #2ed573;
+          align-self: flex-start;
+        }
+
+        .comp-ai-card {
+          margin-top: 0;
+        }
+
+        .comp-ai-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 16px;
+          margin-bottom: 16px;
+        }
+
+        .comp-ai-btn {
+          margin: 0;
+          padding: 10px 22px;
+          font-size: var(--fs-sm);
+          white-space: nowrap;
+        }
+
+        .comp-specs-card {
+          margin-top: 0;
+        }
+
+        .comp-table-wrap {
+          width: 100%;
+          overflow-x: auto;
+          margin-top: 16px;
+          border-radius: 12px;
+          border: 1px solid var(--border-soft);
+          background: #0B0714;
+        }
+
+        .comp-table {
+          width: 100%;
+          border-collapse: collapse;
+          text-align: left;
+        }
+
+        .comp-table th {
+          padding: 16px 20px;
+          font-size: var(--fs-sm);
+          font-weight: var(--fw-medium);
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #8CA0FF;
+          border-bottom: 1px solid var(--border-strong);
+          background: rgba(255, 255, 255, 0.02);
+        }
+
+        .comp-th-label {
+          width: 25%;
+        }
+
+        .comp-th-val {
+          width: 37.5%;
+        }
+
+        .comp-table td {
+          padding: 14px 20px;
+          font-size: var(--fs-md);
+          color: var(--text);
+          border-bottom: 1px solid var(--border-soft);
+          line-height: 1.4;
+        }
+
+        .comp-table tr:last-child td {
+          border-bottom: none;
+        }
+
+        .comp-row-diff {
+          background: rgba(140, 160, 255, 0.03);
+        }
+
+        .comp-spec-label {
+          font-weight: var(--fw-medium);
+          color: var(--text-dim);
+        }
+
+        .comp-val-highlight {
+          color: #FFFFFF;
+          font-weight: var(--fw-medium);
+        }
+
+        .comp-verdict-card {
+          margin-top: 0;
+        }
+
+        .comp-verdict-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+          gap: 20px;
+          margin-top: 8px;
+        }
+
+        .comp-verdict-item {
+          background: #0B0714;
+          border-radius: 12px;
+          border: 1px solid var(--border-soft);
+          padding: 20px;
+        }
+
         @media (max-width: 960px) {
           .calculator-layout {
             grid-template-columns: 1fr;
           }
 
           .wattage-layout {
+            grid-template-columns: 1fr;
+          }
+
+          .comp-pickers-row {
+            grid-template-columns: 1fr;
+          }
+
+          .comp-swap-col {
+            padding: 8px 0;
+          }
+
+          .comp-cards-grid {
             grid-template-columns: 1fr;
           }
         }
