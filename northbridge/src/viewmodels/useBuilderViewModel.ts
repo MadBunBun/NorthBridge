@@ -26,6 +26,31 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     void checkCompatibility();
   }, [selectedParts]);
 
+  const [lockedSlots, setLockedSlots] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem('northbridge_locked_slots');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const toggleLock = (category: string) => {
+    setLockedSlots((prev) => {
+      const next = { ...prev, [category]: !prev[category] };
+      localStorage.setItem('northbridge_locked_slots', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const setSlotLock = (category: string, locked: boolean) => {
+    setLockedSlots((prev) => {
+      const next = { ...prev, [category]: locked };
+      localStorage.setItem('northbridge_locked_slots', JSON.stringify(next));
+      return next;
+    });
+  };
+
   const selectPart = (category: string, product: Product) => {
     setSelectedParts(prev => ({
       ...prev,
@@ -38,11 +63,14 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
       ...prev,
       [category]: null
     }));
+    setSlotLock(category, false);
   };
 
   const clearBuild = () => {
     setSelectedParts(INITIAL_PARTS);
     setBuildName('My Custom Build');
+    setLockedSlots({});
+    localStorage.removeItem('northbridge_locked_slots');
   };
 
   // Used by the Profile page's "Load into Builder" action on a saved build -
@@ -152,6 +180,9 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     compatibilities,
     performanceScore,
     suggestFix,
-    saveBuild
+    saveBuild,
+    lockedSlots,
+    toggleLock,
+    setSlotLock,
   };
 }

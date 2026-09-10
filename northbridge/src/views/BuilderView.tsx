@@ -3,7 +3,7 @@ import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import type { Product, Category } from '../models/ProductModel';
 import { PART_CATEGORIES } from '../models/ProductModel';
 import { fetchCatalog } from '../shared/catalog';
-import { backtrackSearch, fetchPortsForDomains, pairCompatible, pruneDomains, type Assignment, type Domains } from '../shared/constraintSolver';
+import { backtrackSearch, fetchPortsForDomains, pairCompatible, pruneDomains, solveHybridBuild, type Assignment, type Domains } from '../shared/constraintSolver';
 import type { PortsByPart } from '../shared/compatibility';
 import { estimatePerformanceScore } from '../shared/performanceScore';
 import { explainComponentChoice, explainAlternativeTradeoff } from '../lib/geminiService';
@@ -37,7 +37,53 @@ const emptySlots = () =>
 const emptyText = () =>
   Object.fromEntries(CATEGORIES.map((c) => [c, ''])) as Record<Category, string>;
 
-const productLabel = (p: Product) => `${[p.brand, p.name].filter(Boolean).join(' ')} — ₱${p.price.toLocaleString('en-PH')}`;
+export function cleanPartName(name: string, brand?: string): string {
+  if (!name) return '';
+  let cleaned = name.trim();
+  // Strip category prefixes like "(CPU) " or "[CPU] "
+  cleaned = cleaned.replace(/^[\(\[][A-Za-z0-9_ -]+[\)\]]\s*/i, '');
+  if (brand && brand.trim()) {
+    const b = brand.trim();
+    const doubleBrand = new RegExp(`^(${b}\\s+)+`, 'i');
+    if (doubleBrand.test(cleaned)) {
+      cleaned = cleaned.replace(doubleBrand, `${b} `);
+    }
+  }
+  cleaned = cleaned.replace(/^([A-Za-z0-9]+)\s+\1\s+/i, '$1 ');
+  return cleaned;
+}
+
+export function matchesBrandOrName(p: Product, filterTerm: string): boolean {
+  if (!filterTerm || !filterTerm.trim()) return true;
+  const term = filterTerm.trim().toLowerCase();
+  const brand = (p.brand ?? '').toLowerCase();
+  const name = (p.name ?? '').toLowerCase();
+
+  if (brand.includes(term) || name.includes(term)) return true;
+
+  // Semantic hardware aliases
+  if (term === 'nvidia' || term === 'geforce' || term === 'rtx' || term === 'gtx') {
+    return (
+      p.category === 'GPU' &&
+      (name.includes('rtx') || name.includes('gtx') || name.includes('geforce') || brand.includes('nvidia'))
+    );
+  }
+  if (term === 'amd' || term === 'radeon' || term === 'ryzen') {
+    return (
+      (p.category === 'CPU' || p.category === 'GPU') &&
+      (name.includes('ryzen') || name.includes('radeon') || name.includes('amd') || brand.includes('amd'))
+    );
+  }
+  if (term === 'intel' || term === 'core') {
+    return (
+      p.category === 'CPU' &&
+      (name.includes('intel') || name.includes('core i') || brand.includes('intel'))
+    );
+  }
+  return false;
+}
+
+const productLabel = (p: Product) => cleanPartName(p.name, p.brand);
 
 const textFromSlots = (s: Record<Category, SlotState>): Record<Category, string> =>
   Object.fromEntries(CATEGORIES.map((c) => [c, s[c].chosen ? productLabel(s[c].chosen as Product) : ''])) as Record<Category, string>;
@@ -121,7 +167,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   const rankPool = (cat: Category, target: number) => {
     let pool = productsOf(cat);
     if (brandFilter.trim()) {
-      const filtered = pool.filter((p) => (p.brand ?? '').toLowerCase().includes(brandFilter.toLowerCase()));
+      const filtered = pool.filter((p) => matchesBrandOrName(p, brandFilter));
       if (filtered.length) pool = filtered;
     }
     return [...pool].sort((a, b) => Math.abs(a.price - target) - Math.abs(b.price - target));
@@ -132,39 +178,76 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   // had no idea whether the parts it picked were even compatible). Domains
   // are arc-consistency-pruned first (dropping candidates with zero
   // compatible partner elsewhere), then backtrackSearch maximizes the
-  // geomean CPU/GPU performance score.
+  // use-case-weighted performance score.
   const handleGenerate = () => {
     if (!portsByPart) return;
+
+    // Collect any user-anchored components that have chosen parts
+    const anchors: Partial<Record<Category, Product>> = {};
+    for (const cat of CATEGORIES) {
+      if (builderVM.lockedSlots[cat] && slots[cat].chosen) {
+        anchors[cat] = slots[cat].chosen as Product;
+      }
+    }
+    const lockedCount = Object.keys(anchors).length;
 
     const domains: Domains = Object.fromEntries(
       CATEGORIES.map((cat) => {
         let pool = productsOf(cat);
         if (brandFilter.trim()) {
-          const filtered = pool.filter((p) => (p.brand ?? '').toLowerCase().includes(brandFilter.toLowerCase()));
-          if (filtered.length) pool = filtered;
+          const filtered = pool.filter((p) => matchesBrandOrName(p, brandFilter));
+          // Apply brand filter if this category contains matching candidates;
+          // otherwise keep normal pool so peripheral slots (Case, RAM, Storage, etc.) aren't emptied out
+          if (filtered.length > 0) pool = filtered;
         }
         return [cat, pool];
       })
     );
 
-    const pruned = pruneDomains(domains, portsByPart);
     const objective = (assignment: Assignment) => {
-      const cpuScore = assignment.CPU?.benchmarkScore;
-      const gpuScore = assignment.GPU?.benchmarkScore;
-      return cpuScore && gpuScore ? estimatePerformanceScore(cpuScore, gpuScore) : 0;
+      const cpuScore = assignment.CPU?.benchmarkScore ?? 25;
+      const gpuScore = assignment.GPU?.benchmarkScore ?? 20;
+      const totalPrice = Object.values(assignment).reduce((sum, p) => sum + (p ? p.price : 0), 0);
+      const budgetSavingsBonus = budget > 0 ? Math.max(0, ((budget - totalPrice) / budget) * 25) : 0;
+
+      switch (useCase) {
+        case 'Gaming':
+          // GPU prioritized with geometric mean balance
+          return (gpuScore * 0.65 + cpuScore * 0.35) * Math.min(1, Math.sqrt(cpuScore * gpuScore) / 40);
+        case 'Editing':
+          // Heavy multi-core CPU compute combined with GPU acceleration
+          return cpuScore * 0.60 + gpuScore * 0.40;
+        case 'Office':
+        case 'Personal':
+          // Snappy CPU everyday performance + efficiency / budget-saving bonus
+          return cpuScore * 0.70 + budgetSavingsBonus;
+        default:
+          return estimatePerformanceScore(cpuScore, gpuScore);
+      }
     };
 
-    // Maximize performance within budget; if literally nothing compatible
-    // fits the budget, fall back to the best compatible build regardless of
-    // budget so the existing over-budget warning can surface instead of an
-    // empty result.
-    let result = backtrackSearch(pruned, portsByPart, { budget, objective });
-    if (!result.assignment) {
-      result = backtrackSearch(pruned, portsByPart, { objective });
+    let result;
+    let pruned: Domains;
+
+    if (lockedCount > 0) {
+      // Hybrid Anchor Mode: propagate anchor constraints through AC-3 and solve remaining slots
+      pruned = pruneDomains(domains, portsByPart, anchors);
+      result = solveHybridBuild(domains, portsByPart, anchors, { budget, objective, variety: true });
+    } else {
+      // Full system generation: all categories searched
+      pruned = pruneDomains(domains, portsByPart);
+      result = backtrackSearch(pruned, portsByPart, { budget, objective, variety: true });
+      if (!result.assignment) {
+        result = backtrackSearch(pruned, portsByPart, { objective, variety: true });
+      }
     }
 
     const next = { ...slots };
     CATEGORIES.forEach((cat) => {
+      // Keep anchored component completely untouched
+      if (anchors[cat]) {
+        return;
+      }
       const chosen = result.assignment?.[cat] ?? null;
       const alternatives = chosen
         ? [...(pruned[cat] ?? [])]
@@ -177,7 +260,15 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
     });
     setSlots(next);
     setPartInputText(textFromSlots(next));
-    setExplanations({});
+
+    // Preserve explanations for anchored parts, clear for new AI suggestions
+    setExplanations((prev) => {
+      const kept: Record<string, string> = {};
+      for (const cat of Object.keys(anchors)) {
+        if (prev[cat]) kept[cat] = prev[cat];
+      }
+      return kept;
+    });
     setOpenExplain({});
     setAltExplanations({});
     setOpenAltExplain({});
@@ -301,6 +392,12 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   const confidenceLabel =
     confidenceScore === null ? '' : confidenceScore >= 90 ? 'Excellent match' : confidenceScore >= 75 ? 'Good balance' : confidenceScore >= 55 ? 'Workable, with caveats' : 'Needs attention';
 
+  const lockedCount = CATEGORIES.filter((c) => builderVM.lockedSlots[c] && slots[c].chosen).length;
+  const anchorSum = CATEGORIES.reduce((sum, c) => {
+    return sum + (builderVM.lockedSlots[c] && slots[c].chosen ? slots[c].chosen!.price : 0);
+  }, 0);
+  const anchorOverBudget = lockedCount > 0 && anchorSum > budget;
+
   const toggleExplain = async (cat: Category) => {
     const isOpening = !openExplain[cat];
     setOpenExplain((p) => ({ ...p, [cat]: isOpening }));
@@ -402,7 +499,22 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           />
 
           {catalogLoading && <p className="field-label">Loading parts…</p>}
-          <button className="btn-generate" onClick={handleGenerate} disabled={catalogLoading}>Generate Build</button>
+          {anchorOverBudget && (
+            <div className="anchor-warning">
+              <span>Anchored parts (₱{anchorSum.toLocaleString('en-PH')}) exceed your ₱{budget.toLocaleString('en-PH')} budget.</span>
+            </div>
+          )}
+          <button
+            className="btn-generate"
+            onClick={handleGenerate}
+            disabled={catalogLoading || lockedCount === 8}
+          >
+            {lockedCount === 8
+              ? 'All slots anchored'
+              : lockedCount > 0
+              ? 'Complete Build'
+              : 'Generate Build'}
+          </button>
           <button className="btn-clear" onClick={handleClear}>Clear Selection</button>
         </aside>
 
@@ -454,9 +566,22 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
             const altKey = cat;
             const suggestions = suggestionsFor(cat);
 
+            const isLocked = Boolean(builderVM.lockedSlots[cat] && chosen);
+
             return (
               <div className="part-card" key={cat}>
-                <span className="part-category">{cat}</span>
+                <div className="part-header">
+                  <span className="part-category">{cat}</span>
+                  {isLocked && (
+                    <span className="anchor-badge">
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '5px' }}>
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                      </svg>
+                      Anchored
+                    </span>
+                  )}
+                </div>
 
                 <div className="part-input-wrap">
                   <input
@@ -479,7 +604,8 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
                             handleSuggestionPick(cat, p);
                           }}
                         >
-                          {productLabel(p)}
+                          <span className="suggestion-name">{productLabel(p)}</span>
+                          <span className="suggestion-price">₱{p.price.toLocaleString('en-PH')}</span>
                         </div>
                       ))}
                     </div>
@@ -490,10 +616,29 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
                   <>
                     <div className="part-row">
                       <div className="part-info">
-                        <span className="part-name">{chosen.brand ? `${chosen.brand} ` : ''}{chosen.name}</span>
+                        <span className="part-name">{cleanPartName(chosen.name, chosen.brand)}</span>
                         <span className="part-spec">{specLineFrom(chosen.specs)}</span>
                       </div>
                       <span className="part-price">₱{chosen.price.toLocaleString('en-PH')}</span>
+                      <button
+                        type="button"
+                        className={`anchor-btn ${isLocked ? 'active' : ''}`}
+                        onClick={() => builderVM.toggleLock(cat)}
+                        title={isLocked ? 'Unlock component (allow CBS to replace)' : 'Anchor component (lock in place during CBS generation)'}
+                        aria-label={isLocked ? `Unlock ${cat}` : `Anchor ${cat}`}
+                      >
+                        {isLocked ? (
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                          </svg>
+                        ) : (
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                            <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+                          </svg>
+                        )}
+                      </button>
                       <button className={`info-btn ${openExplain[explainKey] ? 'active' : ''}`} onClick={() => toggleExplain(cat)}>i</button>
                     </div>
 
@@ -533,7 +678,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
                               return (
                                 <div className="alt-card" key={alt.id}>
                                   <div className="alt-top">
-                                    <span className="alt-name">{alt.name}</span>
+                                    <span className="alt-name">{cleanPartName(alt.name, alt.brand)}</span>
                                     <button
                                       className={`info-btn info-btn-sm ${openAltExplain[altExplainKey] ? 'active' : ''}`}
                                       onClick={() => toggleAltExplain(altExplainKey, cat, alt)}
@@ -861,6 +1006,17 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           padding: 22px 24px;
         }
 
+        .part-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          margin-bottom: 10px;
+        }
+
+        .part-header .part-category {
+          margin-bottom: 0;
+        }
+
         .part-category {
           font-size: 12px;
           font-weight: 500;
@@ -869,6 +1025,20 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           color: rgba(255, 255, 255, 0.6);
           margin-bottom: 10px;
           display: block;
+        }
+
+        .anchor-badge {
+          font-size: 11px;
+          font-weight: 600;
+          letter-spacing: 0.05em;
+          text-transform: uppercase;
+          border-radius: 999px;
+          padding: 3px 10px;
+          background: rgba(18, 0, 183, 0.25);
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          color: rgba(255, 255, 255, 0.9);
+          display: inline-flex;
+          align-items: center;
         }
 
         .part-input-wrap {
@@ -911,10 +1081,28 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           font-size: 16px;
           color: #FFFFFF;
           cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
         }
 
         .suggestion-item:hover {
           background: rgba(255, 255, 255, 0.06);
+        }
+
+        .suggestion-name {
+          flex: 1;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .suggestion-price {
+          font-size: 14px;
+          font-weight: 500;
+          color: rgba(255, 255, 255, 0.6);
+          flex-shrink: 0;
         }
 
         .part-row {
@@ -968,6 +1156,46 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
         .info-btn-sm.active {
           background: linear-gradient(135deg, #1200B7, #5E2B4F);
           border-color: transparent;
+        }
+
+        .anchor-btn {
+          width: 28px;
+          height: 28px;
+          border-radius: 50%;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          background: rgba(255, 255, 255, 0.05);
+          color: #FFFFFF;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          flex-shrink: 0;
+          transition: all 0.15s ease;
+        }
+
+        .anchor-btn:hover {
+          background: rgba(255, 255, 255, 0.12);
+          border-color: rgba(255, 255, 255, 0.35);
+        }
+
+        .anchor-btn.active {
+          background: linear-gradient(135deg, #1200B7, #5E2B4F);
+          border-color: transparent;
+          box-shadow: 0 0 10px rgba(94, 43, 79, 0.4);
+        }
+
+        .anchor-warning {
+          margin-top: 10px;
+          margin-bottom: 4px;
+          font-size: 12px;
+          font-weight: 500;
+          color: #f87171;
+          background: rgba(248, 113, 113, 0.1);
+          border: 1px solid rgba(248, 113, 113, 0.25);
+          border-radius: 10px;
+          padding: 8px 12px;
+          text-align: center;
+          line-height: 1.4;
         }
 
         .ai-explanation {

@@ -106,6 +106,8 @@ export interface SearchOptions {
   // which is consistent with the tool's existing performance *estimate*
   // framing rather than a guaranteed-exhaustive optimizer.
   maxNodes?: number;
+  // When true, enables exploratory tie-breaking / diversity among near-optimal builds
+  variety?: boolean;
 }
 
 export interface SearchResult {
@@ -124,13 +126,50 @@ export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, opti
     if (only) fixed[cat] = only;
   }
 
-  // MRV: search the most-constrained (fewest-candidate) category first, so
-  // infeasible branches are pruned as early as possible.
-  const ordered = [...scope].sort((a, b) => (domains[a]?.length ?? 0) - (domains[b]?.length ?? 0));
+  // Value ordering heuristic:
+  // - CPU & GPU: sort by benchmark score descending (with subtle jitter when variety=true)
+  // - Supporting categories: sort by price ascending (cheapest first) to leave maximum budget for compute
+  const sortedDomains: Domains = { ...domains };
+  for (const cat of allCategories) {
+    const list = domains[cat] ?? [];
+    if (cat === 'CPU' || cat === 'GPU') {
+      sortedDomains[cat] = [...list].sort((a, b) => {
+        const scoreA = (a.benchmarkScore ?? 20) + (options.variety ? (Math.random() * 6 - 3) : 0);
+        const scoreB = (b.benchmarkScore ?? 20) + (options.variety ? (Math.random() * 6 - 3) : 0);
+        return scoreB - scoreA;
+      });
+    } else {
+      sortedDomains[cat] = [...list].sort((a, b) => {
+        const priceA = a.price + (options.variety ? Math.random() * 100 : 0);
+        const priceB = b.price + (options.variety ? Math.random() * 100 : 0);
+        return priceA - priceB;
+      });
+    }
+  }
 
-  const maxNodes = options.maxNodes ?? 20000;
+  // MRV: search the most-constrained (fewest-candidate) category first
+  const ordered = [...scope].sort((a, b) => (sortedDomains[a]?.length ?? 0) - (sortedDomains[b]?.length ?? 0));
+
+  // Branch-and-bound lower bound: compute minimum candidate price for each category
+  const minCatCost: Partial<Record<Category, number>> = {};
+  for (const cat of allCategories) {
+    const prices = (sortedDomains[cat] ?? []).map((p) => p.price);
+    minCatCost[cat] = prices.length ? Math.min(...prices) : 0;
+  }
+
+  const minCostRemaining = (index: number): number => {
+    let sum = 0;
+    for (let i = index; i < ordered.length; i++) {
+      sum += minCatCost[ordered[i]] ?? 0;
+    }
+    return sum;
+  };
+
+  const maxNodes = options.maxNodes ?? 25000;
   let nodes = 0;
   let best: SearchResult = { assignment: null, score: -Infinity };
+  const topCandidates: SearchResult[] = [];
+  const seenPairs = new Set<string>();
 
   const priceOf = (assignment: Assignment): number =>
     Object.values(assignment).reduce((sum: number, p) => sum + (p ? p.price : 0), 0);
@@ -143,22 +182,103 @@ export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, opti
     nodes += 1;
 
     const full = { ...fixed, ...assignment };
-    if (options.budget !== undefined && priceOf(full) > options.budget) return;
+    const currentCost = priceOf(full);
+
+    // Branch and bound: prune if mathematically impossible for remaining parts to fit within budget
+    if (options.budget !== undefined && currentCost + minCostRemaining(index) > options.budget) return;
 
     if (index === ordered.length) {
       const s = options.objective ? options.objective(full) : 0;
       if (s > best.score) best = { assignment: full, score: s };
+
+      if (options.variety && full.CPU && full.GPU) {
+        const pairKey = `${full.CPU.id}_${full.GPU.id}`;
+        if (!seenPairs.has(pairKey)) {
+          seenPairs.add(pairKey);
+          topCandidates.push({ assignment: full, score: s });
+        }
+      }
       return;
     }
 
     const cat = ordered[index];
-    for (const candidate of domains[cat] ?? []) {
+    const isLeafPeripheral = cat === 'Storage' || cat === 'Case' || cat === 'Cooler';
+    let leafCount = 0;
+
+    for (const candidate of sortedDomains[cat] ?? []) {
       if (!isConsistentWith(full, candidate)) continue;
+
+      // Prevent combinatorial blowout at leaf peripheral categories that don't affect objective score
+      if (isLeafPeripheral) {
+        leafCount += 1;
+        if (leafCount > 3) break;
+      }
+
       search(index + 1, { ...assignment, [cat]: candidate });
       if (nodes >= maxNodes) return;
     }
   };
 
   search(0, {});
+
+  // If variety is requested and multiple viable builds were discovered, randomly pick from top tier
+  if (options.variety && topCandidates.length > 1) {
+    topCandidates.sort((a, b) => b.score - a.score);
+    const bestScore = topCandidates[0].score;
+    const viable = topCandidates.filter((c) => c.score >= bestScore * 0.88);
+    if (viable.length > 0) {
+      return viable[Math.floor(Math.random() * viable.length)];
+    }
+  }
+
   return best;
+}
+
+export interface HybridBuildOptions {
+  budget?: number;
+  objective?: (assignment: Assignment) => number;
+  maxNodes?: number;
+  variety?: boolean;
+}
+
+// Hybrid Anchor Mode: solves for remaining empty/unanchored slots
+// while keeping user-selected anchor components strictly fixed.
+export function solveHybridBuild(
+  domains: Domains,
+  portsByPart: PortsByPart,
+  anchors: Partial<Record<Category, Product>>,
+  options: HybridBuildOptions = {}
+): SearchResult {
+  const allCategories = Object.keys(domains) as Category[];
+  // AC-3 domain pruning: propagates constraints from fixed anchors to all open candidate pools
+  const pruned = pruneDomains(domains, portsByPart, anchors);
+
+  // Scope: only search over unanchored categories
+  const scope = allCategories.filter((c) => !anchors[c]);
+
+  // If all categories are anchored, return current assignment
+  if (scope.length === 0) {
+    return { assignment: { ...anchors }, score: options.objective ? options.objective(anchors) : 0 };
+  }
+
+  // Backtracking search over unanchored categories maximizing performance within budget
+  let result = backtrackSearch(pruned, portsByPart, {
+    scope,
+    budget: options.budget,
+    objective: options.objective,
+    maxNodes: options.maxNodes,
+    variety: options.variety,
+  });
+
+  // If strict budget fails, fall back to best compatible without budget so the over-budget banner can alert the user
+  if (!result.assignment && options.budget !== undefined) {
+    result = backtrackSearch(pruned, portsByPart, {
+      scope,
+      objective: options.objective,
+      maxNodes: options.maxNodes,
+      variety: options.variety,
+    });
+  }
+
+  return result;
 }
