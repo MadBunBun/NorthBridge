@@ -6,7 +6,7 @@ import { fetchCatalog } from '../shared/catalog';
 import { backtrackSearch, fetchPortsForDomains, pairCompatible, pruneDomains, solveHybridBuild, type Assignment, type Domains } from '../shared/constraintSolver';
 import type { PortsByPart } from '../shared/compatibility';
 import { estimatePerformanceScore } from '../shared/performanceScore';
-import { explainComponentChoice, explainAlternativeTradeoff } from '../lib/geminiService';
+import { explainComponentChoice, explainAlternativeTradeoff, explainFullBuild, type BuilderExplanationResponse } from '../lib/geminiService';
 import bgImage from '../assets/main bg.png';
 
 interface BuilderViewProps {
@@ -102,6 +102,8 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
   const [explaining, setExplaining] = useState<Record<string, boolean>>({});
   const [altExplanations, setAltExplanations] = useState<Record<string, string>>({});
   const [altExplaining, setAltExplaining] = useState<Record<string, boolean>>({});
+  const [fullBuildAi, setFullBuildAi] = useState<BuilderExplanationResponse | null>(null);
+  const [fullBuildAiLoading, setFullBuildAiLoading] = useState(false);
   const [catalog, setCatalog] = useState<Product[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [portsByPart, setPortsByPart] = useState<PortsByPart | null>(null);
@@ -272,6 +274,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
     setOpenExplain({});
     setAltExplanations({});
     setOpenAltExplain({});
+    setFullBuildAi(null);
   };
 
   const handleClear = () => {
@@ -282,6 +285,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
     setExplanations({});
     setAltExplanations({});
     setOpenSuggestFor(null);
+    setFullBuildAi(null);
     builderVM.clearBuild();
   };
 
@@ -292,6 +296,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
       return next;
     });
     setOpenExplain((prev) => ({ ...prev, [cat]: false }));
+    setFullBuildAi(null);
     if (!productId) {
       setSlots((prev) => ({ ...prev, [cat]: { chosen: null, alternatives: [], source: null } }));
       setPartInputText((prev) => ({ ...prev, [cat]: '' }));
@@ -336,6 +341,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
       return next;
     });
     setOpenExplain((prev) => ({ ...prev, [cat]: false }));
+    setFullBuildAi(null);
     const entry = slots[cat];
     const newChosen = entry.alternatives[index];
     const restored = entry.chosen as Product;
@@ -451,6 +457,32 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
     }
   };
 
+  const handleExplainFullBuild = async () => {
+    const activeComponents: Record<string, Product | null> = {};
+    for (const cat of CATEGORIES) {
+      if (slots[cat].chosen) {
+        activeComponents[cat] = slots[cat].chosen;
+      }
+    }
+    if (Object.keys(activeComponents).length === 0) return;
+
+    setFullBuildAiLoading(true);
+    try {
+      const response = await explainFullBuild({
+        useCase,
+        budget,
+        tier: overBudget ? 'Over-budget' : undefined,
+        components: activeComponents,
+        issues: compatibilityIssues.length > 0 ? compatibilityIssues : undefined,
+      });
+      setFullBuildAi(response);
+    } catch (err) {
+      console.error('[BuilderView] Full build review error:', err);
+    } finally {
+      setFullBuildAiLoading(false);
+    }
+  };
+
   return (
     <div className="builder-view">
       <div className="page-head">
@@ -560,6 +592,45 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
             </div>
           )}
 
+          {filledSlots.length > 0 && (
+            <div className="build-ai-card">
+              <div className="build-ai-header">
+                <div>
+                  <h3 className="build-ai-title">AI Build Review</h3>
+                  <p className="build-ai-subtitle">
+                    Powered by Gemini — comprehensive evaluation of workload synergy, budget fit, and upgrade potential.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-build-ai"
+                  onClick={handleExplainFullBuild}
+                  disabled={fullBuildAiLoading}
+                >
+                  {fullBuildAiLoading ? 'Reviewing Build…' : fullBuildAi ? 'Regenerate Review' : 'Review Build with Gemini'}
+                </button>
+              </div>
+
+              {fullBuildAiLoading && (
+                <div className="ai-explanation">
+                  <span className="ai-loading">Analyzing complete build synergy, platform balance, and upgrade paths…</span>
+                </div>
+              )}
+
+              {!fullBuildAiLoading && fullBuildAi && (
+                <div className="ai-explanation ai-explanation-full">
+                  <p style={{ margin: '0 0 8px' }}>{fullBuildAi.overallSummary}</p>
+                  {(fullBuildAi.synergyNotes || fullBuildAi.upgradePathAdvice) && (
+                    <p style={{ margin: 0 }}>
+                      {fullBuildAi.synergyNotes ? `${fullBuildAi.synergyNotes} ` : ''}
+                      {fullBuildAi.upgradePathAdvice || ''}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {CATEGORIES.map((cat) => {
             const { chosen, alternatives } = slots[cat];
             const explainKey = cat;
@@ -644,7 +715,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
 
                     {openExplain[explainKey] && (
                       <div className="ai-explanation">
-                        <strong>AI Explanation</strong>{' '}
                         {explaining[explainKey] ? (
                           <span className="ai-loading">Generating hardware explanation…</span>
                         ) : (
@@ -1207,6 +1277,67 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           font-size: 18px;
           font-weight: 400;
           color: rgba(255, 255, 255, 0.75);
+        }
+
+        .ai-explanation-full {
+          line-height: 1.6;
+          color: rgba(255, 255, 255, 0.88);
+        }
+
+        .ai-explanation-full p {
+          color: rgba(255, 255, 255, 0.88);
+          font-size: 16px;
+        }
+
+        .build-ai-card {
+          background: linear-gradient(135deg, rgba(18, 0, 183, 0.12), rgba(94, 43, 79, 0.12));
+          border: 1px solid rgba(255, 255, 255, 0.15);
+          border-radius: 16px;
+          padding: 22px 24px;
+        }
+
+        .build-ai-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 16px;
+        }
+
+        .build-ai-title {
+          font-size: 20px;
+          font-weight: 700;
+          margin: 0;
+          color: #ffffff;
+        }
+
+        .build-ai-subtitle {
+          font-size: 14px;
+          color: rgba(255, 255, 255, 0.6);
+          margin: 4px 0 0;
+        }
+
+        .btn-build-ai {
+          padding: 10px 22px;
+          border-radius: 999px;
+          background: linear-gradient(135deg, #1200B7, #5E2B4F);
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          color: #ffffff;
+          font-size: 14px;
+          font-weight: 600;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: opacity 0.15s ease, transform 0.15s ease;
+        }
+
+        .btn-build-ai:hover:not(:disabled) {
+          opacity: 0.92;
+          transform: translateY(-1px);
+        }
+
+        .btn-build-ai:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
         }
 
         .ai-loading {

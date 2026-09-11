@@ -4,7 +4,14 @@ import { supabase } from '../lib/supabaseClient';
 import { estimatePerformanceScore, getPerformanceTier, PERFORMANCE_TIERS } from '../shared/performanceScore';
 import { fetchCatalog } from '../shared/catalog';
 import { PART_CATEGORIES, type Category, type Product } from '../models/ProductModel';
-import { explainAlternativeTradeoff } from '../lib/geminiService';
+import {
+  explainPerformance,
+  explainWattage,
+  explainComparison,
+  type PerformanceExplanationResponse,
+  type WattageExplanationResponse,
+  type ComparisonExplanationResponse,
+} from '../lib/geminiService';
 
 interface PartOption {
   id: string;
@@ -192,8 +199,15 @@ export const CalculatorView: React.FC = () => {
   const [textB, setTextB] = useState('');
   const [openSelectA, setOpenSelectA] = useState(false);
   const [openSelectB, setOpenSelectB] = useState(false);
-  const [aiTradeoff, setAiTradeoff] = useState<string | null>(null);
-  const [aiTradeoffLoading, setAiTradeoffLoading] = useState(false);
+  // AI Explanation States for all 3 calculator modules
+  const [perfAi, setPerfAi] = useState<PerformanceExplanationResponse | null>(null);
+  const [perfAiLoading, setPerfAiLoading] = useState(false);
+
+  const [wattageAi, setWattageAi] = useState<WattageExplanationResponse | null>(null);
+  const [wattageAiLoading, setWattageAiLoading] = useState(false);
+
+  const [compAi, setCompAi] = useState<ComparisonExplanationResponse | null>(null);
+  const [compAiLoading, setCompAiLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -260,6 +274,7 @@ export const CalculatorView: React.FC = () => {
   const handleTyping = (field: FieldKey, value: string) => {
     setText((prev) => ({ ...prev, [field]: value }));
     setOpenField(field);
+    setPerfAi(null);
     if (value.trim() === '') {
       setSelected((prev) => ({ ...prev, [field]: null }));
       return;
@@ -272,10 +287,12 @@ export const CalculatorView: React.FC = () => {
     setSelected((prev) => ({ ...prev, [field]: option }));
     setText((prev) => ({ ...prev, [field]: option.label }));
     setOpenField(null);
+    setPerfAi(null);
   };
 
   const handleGenerate = () => {
     if (!selected.cpu || !selected.gpu) return;
+    setPerfAi(null);
     setResult({
       cpuScore: selected.cpu.benchmarkScore,
       gpuScore: selected.gpu.benchmarkScore,
@@ -288,6 +305,32 @@ export const CalculatorView: React.FC = () => {
     setText({ cpu: '', gpu: '' });
     setOpenField(null);
     setResult(null);
+    setPerfAi(null);
+  };
+
+  const handleExplainPerformance = async () => {
+    if (!result || !selected.cpu || !selected.gpu || !currentTier) return;
+    setPerfAiLoading(true);
+    try {
+      const balanceRatio = Math.min(result.cpuScore, result.gpuScore) / Math.max(result.cpuScore, result.gpuScore);
+      const weaker = result.cpuScore < result.gpuScore ? 'CPU' : 'GPU';
+      const explanation = await explainPerformance({
+        cpuName: selected.cpu.label,
+        cpuScore: result.cpuScore,
+        gpuName: selected.gpu.label,
+        gpuScore: result.gpuScore,
+        performanceScore: result.performanceScore,
+        balanceRatio,
+        tierLabel: currentTier.label,
+        weakerComponent: weaker,
+        isImbalanced,
+      });
+      setPerfAi(explanation);
+    } catch (err) {
+      console.error('[CalculatorView] Performance AI error:', err);
+    } finally {
+      setPerfAiLoading(false);
+    }
   };
 
   const totalWattage = Number(wattageInput.cpu || 0) + Number(wattageInput.gpu || 0) + Number(wattageInput.system || 0);
@@ -299,6 +342,33 @@ export const CalculatorView: React.FC = () => {
   const updateWattage = (field: keyof typeof wattageInput, value: string) => {
     const digitsOnly = value.replace(/\D/g, '').slice(0, 3);
     setWattageInput((previous) => ({ ...previous, [field]: digitsOnly }));
+    setWattageAi(null);
+  };
+
+  const handleExplainWattage = async () => {
+    if (!hasCalculatedWattage || totalWattage <= 0) return;
+    setWattageAiLoading(true);
+    try {
+      const explanation = await explainWattage({
+        cpuWattage: Number(wattageInput.cpu || 0),
+        gpuWattage: Number(wattageInput.gpu || 0),
+        systemWattage: Number(wattageInput.system || 0),
+        totalRawWattage: totalWattage,
+        calculatedTDPWithHeadroom: calculatedTDP,
+        recommendedPsu: recommendedPsu
+          ? {
+              name: recommendedPsu.name,
+              capacity: recommendedPsu.capacity,
+              efficiencyRating: '80 PLUS',
+            }
+          : null,
+      });
+      setWattageAi(explanation);
+    } catch (err) {
+      console.error('[CalculatorView] Wattage AI error:', err);
+    } finally {
+      setWattageAiLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -330,7 +400,7 @@ export const CalculatorView: React.FC = () => {
     setTextB('');
     setOpenSelectA(false);
     setOpenSelectB(false);
-    setAiTradeoff(null);
+    setCompAi(null);
   };
 
   const handleTypingPartA = (val: string) => {
@@ -338,7 +408,7 @@ export const CalculatorView: React.FC = () => {
     setOpenSelectA(true);
     if (!val.trim()) {
       setPartA(null);
-      setAiTradeoff(null);
+      setCompAi(null);
       return;
     }
     const match = categoryProducts.find(
@@ -346,7 +416,7 @@ export const CalculatorView: React.FC = () => {
     );
     if (match) {
       setPartA(match);
-      setAiTradeoff(null);
+      setCompAi(null);
     }
   };
 
@@ -354,7 +424,7 @@ export const CalculatorView: React.FC = () => {
     setPartA(product);
     setTextA(`${product.brand ? `${product.brand} ` : ''}${product.name}`);
     setOpenSelectA(false);
-    setAiTradeoff(null);
+    setCompAi(null);
   };
 
   const handleTypingPartB = (val: string) => {
@@ -362,7 +432,7 @@ export const CalculatorView: React.FC = () => {
     setOpenSelectB(true);
     if (!val.trim()) {
       setPartB(null);
-      setAiTradeoff(null);
+      setCompAi(null);
       return;
     }
     const match = categoryProducts.find(
@@ -370,7 +440,7 @@ export const CalculatorView: React.FC = () => {
     );
     if (match) {
       setPartB(match);
-      setAiTradeoff(null);
+      setCompAi(null);
     }
   };
 
@@ -378,7 +448,7 @@ export const CalculatorView: React.FC = () => {
     setPartB(product);
     setTextB(`${product.brand ? `${product.brand} ` : ''}${product.name}`);
     setOpenSelectB(false);
-    setAiTradeoff(null);
+    setCompAi(null);
   };
 
   const handleSwapParts = () => {
@@ -388,7 +458,7 @@ export const CalculatorView: React.FC = () => {
     setTextA(textB);
     setPartB(tempPart);
     setTextB(tempText);
-    setAiTradeoff(null);
+    setCompAi(null);
   };
 
   const handleClearComparison = () => {
@@ -398,25 +468,24 @@ export const CalculatorView: React.FC = () => {
     setTextB('');
     setOpenSelectA(false);
     setOpenSelectB(false);
-    setAiTradeoff(null);
+    setCompAi(null);
   };
 
-  const handleGenerateAiTradeoff = async () => {
+  const handleGenerateAiComparison = async () => {
     if (!partA || !partB) return;
-    setAiTradeoffLoading(true);
+    setCompAiLoading(true);
     try {
-      const explanation = await explainAlternativeTradeoff({
+      const explanation = await explainComparison({
         category: compCategory,
-        chosenPart: partA,
-        altPart: partB,
+        partA,
+        partB,
         useCase: 'Gaming and Intensive Workloads',
       });
-      setAiTradeoff(explanation);
+      setCompAi(explanation);
     } catch (err) {
-      console.error('[CalculatorView] AI trade-off error:', err);
-      setAiTradeoff('Unable to generate AI trade-off analysis at this time.');
+      console.error('[CalculatorView] AI comparison error:', err);
     } finally {
-      setAiTradeoffLoading(false);
+      setCompAiLoading(false);
     }
   };
 
@@ -566,6 +635,41 @@ export const CalculatorView: React.FC = () => {
                     the stronger one back. A more evenly matched pair gets more out of the same combined score.
                   </div>
                 )}
+
+                {/* AI Performance Analysis */}
+                <div className="calc-ai-section">
+                  <div className="calc-ai-header">
+                    <div>
+                      <div className="calc-ai-title">AI Performance Analysis</div>
+                      <div className="calc-ai-subtitle">Powered by Gemini · Workload synergy & bottleneck evaluation</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary calc-ai-btn"
+                      onClick={handleExplainPerformance}
+                      disabled={perfAiLoading}
+                    >
+                      {perfAiLoading ? 'Analyzing…' : perfAi ? 'Regenerate Analysis' : 'Analyze with Gemini'}
+                    </button>
+                  </div>
+
+                  {perfAiLoading && (
+                    <div className="ai-explanation">
+                      <span className="ai-loading">Analyzing pairing balance, geometric mean throughput, and bottleneck limits…</span>
+                    </div>
+                  )}
+
+                  {!perfAiLoading && perfAi && (
+                    <div className="ai-explanation ai-explanation-full">
+                      <p style={{ margin: '0 0 8px' }}>
+                        {perfAi.performanceSummary} {perfAi.tierAssessment}
+                      </p>
+                      <p style={{ margin: 0 }}>
+                        {perfAi.bottleneckAnalysis} {perfAi.recommendation}
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -654,6 +758,42 @@ export const CalculatorView: React.FC = () => {
                     </>
                   ) : (
                     <>No power supply in the current inventory meets the calculated TDP of {calculatedTDP}W.</>
+                  )}
+                </div>
+              )}
+
+              {hasCalculatedWattage && totalWattage > 0 && (
+                <div className="calc-ai-section">
+                  <div className="calc-ai-header">
+                    <div>
+                      <div className="calc-ai-title">AI Power Supply Analysis</div>
+                      <div className="calc-ai-subtitle">Powered by Gemini · Headroom margins & inventory PSU matching</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary calc-ai-btn"
+                      onClick={handleExplainWattage}
+                      disabled={wattageAiLoading}
+                    >
+                      {wattageAiLoading ? 'Analyzing…' : wattageAi ? 'Regenerate Analysis' : 'Analyze with Gemini'}
+                    </button>
+                  </div>
+
+                  {wattageAiLoading && (
+                    <div className="ai-explanation">
+                      <span className="ai-loading">Evaluating power spikes, safety headroom, and matching inventory power supplies…</span>
+                    </div>
+                  )}
+
+                  {!wattageAiLoading && wattageAi && (
+                    <div className="ai-explanation ai-explanation-full">
+                      <p style={{ margin: '0 0 8px' }}>
+                        {wattageAi.wattageSummary} {wattageAi.headroomExplanation}
+                      </p>
+                      <p style={{ margin: 0 }}>
+                        {wattageAi.psuRecommendation} {wattageAi.efficiencyAdvice}
+                      </p>
+                    </div>
                   )}
                 </div>
               )}
@@ -884,34 +1024,39 @@ export const CalculatorView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Gemini AI Trade-off Analysis */}
+              {/* Gemini AI Comparison Analysis */}
               <div className="info-card comp-ai-card">
                 <div className="comp-ai-header">
                   <div>
-                    <h2 className="card-title" style={{ margin: 0 }}>AI Trade-Off Analysis</h2>
+                    <h2 className="card-title" style={{ margin: 0 }}>AI Comparison Analysis</h2>
                     <p className="card-text" style={{ margin: '4px 0 0', fontSize: 'var(--fs-sm)' }}>
-                      Powered by Gemini — evaluates practical workload impact and trade-offs between these two parts.
+                      Powered by Gemini — evaluates specs, price-to-performance, and buyer recommendations.
                     </p>
                   </div>
                   <button
                     type="button"
                     className="btn btn-primary comp-ai-btn"
-                    onClick={handleGenerateAiTradeoff}
-                    disabled={aiTradeoffLoading}
+                    onClick={handleGenerateAiComparison}
+                    disabled={compAiLoading}
                   >
-                    {aiTradeoffLoading ? 'Analyzing…' : aiTradeoff ? 'Regenerate Analysis' : 'Analyze Trade-Off with Gemini'}
+                    {compAiLoading ? 'Analyzing…' : compAi ? 'Regenerate Analysis' : 'Analyze Comparison with Gemini'}
                   </button>
                 </div>
 
-                {aiTradeoffLoading && (
+                {compAiLoading && (
                   <div className="ai-explanation">
                     <span className="ai-loading">Analyzing architectural differences, performance benchmarks, and pricing trade-offs…</span>
                   </div>
                 )}
 
-                {!aiTradeoffLoading && aiTradeoff && (
-                  <div className="ai-explanation">
-                    {aiTradeoff}
+                {!compAiLoading && compAi && (
+                  <div className="ai-explanation ai-explanation-full">
+                    <p style={{ margin: '0 0 8px' }}>
+                      {compAi.comparisonSummary} {compAi.specTradeoffs}
+                    </p>
+                    <p style={{ margin: 0 }}>
+                      {compAi.pricePerformanceVerdict} {compAi.recommendation}
+                    </p>
                   </div>
                 )}
               </div>
@@ -1327,6 +1472,136 @@ export const CalculatorView: React.FC = () => {
           padding: 12px 16px;
           background: rgba(76, 110, 245, 0.06);
           border-radius: 0 8px 8px 0;
+        }
+
+        .ai-explanation-full {
+          line-height: 1.6;
+          color: var(--text);
+        }
+
+        .ai-explanation-full p {
+          color: var(--text);
+          font-size: var(--fs-md);
+        }
+
+        .ai-loading {
+          color: rgba(255, 255, 255, 0.6);
+          font-style: italic;
+          display: inline-block;
+        }
+
+        .calc-ai-section {
+          margin-top: 20px;
+          padding-top: 16px;
+          border-top: 1px solid var(--border-soft);
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+        }
+
+        .calc-ai-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 12px;
+        }
+
+        .calc-ai-title {
+          font-size: var(--fs-md);
+          font-weight: var(--fw-semibold);
+          color: var(--text);
+        }
+
+        .calc-ai-subtitle {
+          font-size: var(--fs-xs);
+          color: var(--text-dim);
+          margin-top: 2px;
+        }
+
+        .calc-ai-btn {
+          margin: 0;
+          padding: 8px 18px;
+          font-size: var(--fs-sm);
+          white-space: nowrap;
+        }
+
+        .ai-structured-content {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          margin-top: 4px;
+        }
+
+        .ai-block {
+          padding: 12px 14px;
+          background: rgba(76, 110, 245, 0.05);
+          border-left: 3px solid #4C6EF5;
+          border-radius: 0 8px 8px 0;
+        }
+
+        .ai-block-warning {
+          border-left-color: #f59e0b;
+          background: rgba(245, 158, 11, 0.06);
+        }
+
+        .ai-block-balanced {
+          border-left-color: #2ed573;
+          background: rgba(46, 213, 115, 0.05);
+        }
+
+        .ai-block-label {
+          display: block;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+          color: #8CA0FF;
+          margin-bottom: 4px;
+        }
+
+        .ai-block-warning .ai-block-label {
+          color: #f59e0b;
+        }
+
+        .ai-block-balanced .ai-block-label {
+          color: #2ed573;
+        }
+
+        .ai-block-text {
+          font-size: var(--fs-sm);
+          line-height: 1.5;
+          color: var(--text);
+          margin: 0;
+        }
+
+        .ai-block-badge-wrap {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          margin-bottom: 4px;
+        }
+
+        .ai-tag {
+          display: inline-block;
+          font-size: 11px;
+          font-weight: 600;
+          padding: 2px 8px;
+          border-radius: 999px;
+          letter-spacing: 0.03em;
+          text-transform: uppercase;
+        }
+
+        .ai-tag-warn {
+          background: rgba(245, 158, 11, 0.15);
+          color: #fbbf24;
+          border: 1px solid rgba(245, 158, 11, 0.3);
+        }
+
+        .ai-tag-ok {
+          background: rgba(46, 213, 115, 0.15);
+          color: #2ed573;
+          border: 1px solid rgba(46, 213, 115, 0.3);
         }
 
         .tier-badge {
