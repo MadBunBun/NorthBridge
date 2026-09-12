@@ -4,6 +4,7 @@ import type { CommunityBuild as Build, CommunityBuildPart as BuildPart } from '.
 import { INITIAL_COMMUNITY_BUILDS as INITIAL_BUILDS } from '../models/BuildModel';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
+import { uploadImageToR2 } from '../lib/storageService';
 import bgImage from '../assets/main bg.png';
 import heartIcon from '../assets/heart.svg';
 
@@ -28,40 +29,44 @@ const SAMPLE_PART_CATALOG: Record<string, { name: string; specs: string; price: 
   ],
   Storage: [
     { name: 'Samsung 980 Pro NVMe', specs: '1TB PCIe 4.0 SSD', price: 5800 },
-    { name: 'WD Blue SN570', specs: '500GB PCIe 3.0 SSD', price: 2100 },
+    { name: 'Crucial P3 Plus', specs: '500GB PCIe 4.0 NVMe', price: 2600 },
   ],
   PSU: [
-    { name: 'Corsair RM750e', specs: '750W 80+ Gold Fully Modular', price: 5900 },
-    { name: 'Seasonic Focus GX-650', specs: '650W 80+ Gold Fully Modular', price: 5200 },
+    { name: 'Seasonic Focus GX-750', specs: '750W · 80+ Gold · Modular', price: 6500 },
+    { name: 'Corsair CV650', specs: '650W · 80+ Bronze', price: 3200 },
   ],
   Case: [
-    { name: 'NZXT H5 Flow', specs: 'Mid Tower · High Airflow', price: 4300 },
-    { name: 'Lian Li Lancool 216', specs: 'Mid Tower · Mesh Front', price: 4800 },
+    { name: 'NZXT H5 Flow', specs: 'ATX Mid-Tower · Mesh Front', price: 4800 },
+    { name: 'Tecware Forge M', specs: 'mATX · Mesh Front · 4 Fans', price: 2200 },
   ],
   Cooler: [
-    { name: 'Arctic Liquid Freezer III 240', specs: '240mm AIO Liquid Cooler', price: 5600 },
-    { name: 'Deepcool AK620', specs: 'Dual Tower Air Cooler', price: 3200 },
+    { name: 'DeepCool AK400', specs: 'Air Cooler · Single Tower', price: 1400 },
+    { name: 'Thermalright Peerless Assassin 120 SE', specs: 'Dual Tower · 6 Heatpipes', price: 2100 },
   ],
+};
+
+const formatPrice = (p: number) => `₱${p.toLocaleString('en-PH')}`;
+
+const AVATAR_COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#14b8a6'];
+const avatarColor = (name: string) => {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 };
 
 interface BuildsViewProps {
   navigateTo: (page: PageId) => void;
-  onRefreshBuilderState?: () => void;
   authVM: ReturnType<typeof useAuthViewModel>;
   savedItemsVM: ReturnType<typeof useSavedItemsViewModel>;
+  onRefreshBuilderState?: () => void;
 }
 
-const formatPrice = (value: number): string => `₱${value.toLocaleString('en-PH')}`;
-
-const avatarColor = (seed: string): string => {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = (hash * 31 + seed.charCodeAt(i)) % 360;
-  }
-  return `hsl(${hash}, 55%, 45%)`;
-};
-
-export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBuilderState, authVM, savedItemsVM }) => {
+export const BuildsView: React.FC<BuildsViewProps> = ({
+  navigateTo,
+  authVM,
+  savedItemsVM,
+  onRefreshBuilderState,
+}) => {
   const [builds, setBuilds] = useState<Build[]>(INITIAL_BUILDS);
   const [query, setQuery] = useState('');
   const [sortMostPopular, setSortMostPopular] = useState(true);
@@ -69,6 +74,8 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
 
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploadImage, setUploadImage] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
   const [uploadPrice, setUploadPrice] = useState('');
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadDescription, setUploadDescription] = useState('');
@@ -108,6 +115,8 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
 
   const resetUploadForm = () => {
     setUploadImage(null);
+    setUploadingImage(false);
+    setImageUploadError(null);
     setUploadPrice('');
     setUploadTitle('');
     setUploadDescription('');
@@ -122,12 +131,27 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
     resetUploadForm();
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setUploadImage(reader.result as string);
-    reader.readAsDataURL(file);
+
+    setImageUploadError(null);
+    setUploadingImage(true);
+
+    // Instant local preview while uploading
+    const previewUrl = URL.createObjectURL(file);
+    setUploadImage(previewUrl);
+
+    try {
+      const result = await uploadImageToR2(file, 'builds');
+      setUploadImage(result.publicUrl);
+    } catch (err: any) {
+      console.error('[BuildsView] Image upload failed:', err);
+      setImageUploadError(err.message || 'Failed to upload image to Cloudflare R2.');
+    } finally {
+      setUploadingImage(false);
+      e.target.value = '';
+    }
   };
 
   const productsForCategory = pickCategory ? SAMPLE_PART_CATALOG[pickCategory] ?? [] : [];
@@ -301,14 +325,19 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
               <span className="modal-eyebrow">Wonwoo</span>
             </div>
 
-            <label className="upload-image-box">
-              <input type="file" accept="image/*" onChange={handleImageUpload} hidden />
-              {uploadImage ? (
+            <label className={`upload-image-box${uploadingImage ? ' uploading' : ''}`}>
+              <input type="file" accept="image/*" onChange={handleImageUpload} hidden disabled={uploadingImage} />
+              {uploadingImage ? (
+                <span className="upload-image-btn">Uploading to R2…</span>
+              ) : uploadImage ? (
                 <img src={uploadImage} alt="Build preview" className="upload-image-preview" />
               ) : (
                 <span className="upload-image-btn">Upload Image</span>
               )}
             </label>
+            {imageUploadError && (
+              <p style={{ color: '#ff6b6b', fontSize: '13px', margin: '4px 0 12px' }}>{imageUploadError}</p>
+            )}
 
             <label className="form-label">Total Price</label>
             <div className="price-input-wrap">
@@ -396,11 +425,11 @@ export const BuildsView: React.FC<BuildsViewProps> = ({ navigateTo, onRefreshBui
             </button>
 
             <div className="modal-actions" style={{ marginTop: 24 }}>
-              <button type="button" className="btn btn-ghost" onClick={closeUploadModal}>
+              <button type="button" className="btn btn-ghost" onClick={closeUploadModal} disabled={uploadingImage}>
                 Cancel
               </button>
-              <button type="button" className="btn btn-primary" onClick={handleSubmitUpload}>
-                Upload Build
+              <button type="button" className="btn btn-primary" onClick={handleSubmitUpload} disabled={uploadingImage}>
+                {uploadingImage ? 'Uploading Image…' : 'Upload Build'}
               </button>
             </div>
           </div>

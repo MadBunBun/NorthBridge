@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import type { PageId } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { supabase } from '../../lib/supabaseClient';
+import { uploadImageToR2 } from '../../lib/storageService';
 import { AdminLayout } from './AdminShared';
 import bgImage from '../../assets/main bg.png';
 import { findMatches } from '../../shared/matchName';
@@ -552,6 +553,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
   const [customSpecs, setCustomSpecs] = useState<CustomSpecRow[]>([]);
   const [customFeatures, setCustomFeatures] = useState<CustomFeatureRow[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const [importing, setImporting] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
@@ -670,6 +672,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
     setCustomSpecs([]);
     setCustomFeatures([]);
     setImageError(null);
+    setUploadingImage(false);
     setSubmitError(null);
     setEditingId(null);
   };
@@ -713,6 +716,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
       (product.features ?? []).map((value) => ({ id: nextCustomFeatureId(), value }))
     );
     setImageError(null);
+    setUploadingImage(false);
     setShowModal(true);
   };
 
@@ -727,7 +731,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
     setCustomSpecs([]);
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -739,13 +743,21 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      setForm((prev) => ({ ...prev, imageUrl: reader.result as string }));
-    };
-    reader.onerror = () => setImageError('Could not read this image file.');
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    // Instant local preview
+    const previewUrl = URL.createObjectURL(file);
+    setForm((prev) => ({ ...prev, imageUrl: previewUrl }));
+    setUploadingImage(true);
+
+    try {
+      const result = await uploadImageToR2(file, 'products');
+      setForm((prev) => ({ ...prev, imageUrl: result.publicUrl }));
+    } catch (err: any) {
+      console.error('[AdminProducts] Image upload failed:', err);
+      setImageError(err.message || 'Failed to upload image to Cloudflare R2.');
+    } finally {
+      setUploadingImage(false);
+      e.target.value = '';
+    }
   };
 
   const addCustomSpecRow = () => {
@@ -1148,9 +1160,11 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
                 </button>
               </div>
 
-              <label className="upload-image-box">
-                <input type="file" accept="image/*" onChange={handleImageUpload} hidden />
-                {form.imageUrl ? (
+              <label className={`upload-image-box${uploadingImage ? ' uploading' : ''}`}>
+                <input type="file" accept="image/*" onChange={handleImageUpload} hidden disabled={uploadingImage} />
+                {uploadingImage ? (
+                  <span className="upload-image-btn">Uploading to R2…</span>
+                ) : form.imageUrl ? (
                   <img src={form.imageUrl} alt="Product preview" className="upload-image-preview" />
                 ) : (
                   <span className="upload-image-btn">Upload Image</span>
@@ -1341,8 +1355,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
                 <button type="button" className="btn btn-ghost" onClick={closeModal}>
                   Cancel
                 </button>
-                <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={!canSubmit || submitting}>
-                  {submitting ? 'Saving…' : editingId ? 'Save changes' : 'Add Product'}
+                <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={!canSubmit || submitting || uploadingImage}>
+                  {submitting ? 'Saving…' : uploadingImage ? 'Uploading Image…' : editingId ? 'Save changes' : 'Add Product'}
                 </button>
               </div>
             </div>
