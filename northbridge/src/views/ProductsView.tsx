@@ -4,6 +4,7 @@ import type { PageId } from '../models/NavigationModel';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import { useProductsViewModel } from '../viewmodels/useProductsViewModel';
+import { ComparisonModal } from './components/ComparisonModal';
 import bgImage from '../assets/main bg.png';
 import bookmarkIcon from '../assets/bookmark.svg';
 
@@ -61,6 +62,8 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
   const productsVM = useProductsViewModel();
   const [sortAsc, setSortAsc] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
+  const [compareInitialProduct, setCompareInitialProduct] = useState<Product | null>(null);
 
   const filteredProducts = [...productsVM.products].sort((a, b) =>
     sortAsc ? a.price - b.price : b.price - a.price
@@ -94,17 +97,47 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
 
       <div className="products-hero-image" />
 
-      <div className="category-row">
-        {productsVM.categories.map((category) => (
-          <button
-            key={category}
-            type="button"
-            className={`chip ${productsVM.selectedCategory === category ? 'chip-active' : ''}`}
-            onClick={() => productsVM.setSelectedCategory(category)}
+      <div className="category-bar">
+        <div className="category-row">
+          {productsVM.categories.map((category) => (
+            <button
+              key={category}
+              type="button"
+              className={`chip ${productsVM.selectedCategory === category ? 'chip-active' : ''}`}
+              onClick={() => productsVM.setSelectedCategory(category)}
+            >
+              {category}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className="compare-modal-trigger-btn"
+          onClick={() => {
+            setCompareInitialProduct(null);
+            setIsCompareModalOpen(true);
+          }}
+          title="Compare components side-by-side"
+        >
+          <svg
+            className="compare-btn-icon"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           >
-            {category}
-          </button>
-        ))}
+            <path d="M16 3l4 4-4 4" />
+            <path d="M20 7H4" />
+            <path d="M8 21l-4-4 4-4" />
+            <path d="M4 17h16" />
+          </svg>
+          <span>Compare Components</span>
+        </button>
       </div>
 
       <div className="toolbar-row">
@@ -241,6 +274,18 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
                 <button type="button" className="btn btn-ghost" onClick={closeModal}>
                   Close
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    const prod = selectedProduct;
+                    closeModal();
+                    setCompareInitialProduct(prod);
+                    setIsCompareModalOpen(true);
+                  }}
+                >
+                  Compare
+                </button>
                 <button type="button" className="btn btn-primary" onClick={handleUseInBuilder}>
                   Use in Builder
                 </button>
@@ -249,6 +294,23 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
           </div>
         );
       })()}
+
+      <ComparisonModal
+        isOpen={isCompareModalOpen}
+        onClose={() => {
+          setIsCompareModalOpen(false);
+          setCompareInitialProduct(null);
+        }}
+        initialCategory={
+          compareInitialProduct
+            ? compareInitialProduct.category
+            : productsVM.selectedCategory !== 'All'
+            ? productsVM.selectedCategory
+            : 'CPU'
+        }
+        initialProduct={compareInitialProduct}
+        onUseInBuilder={onSelectProduct}
+      />
 
       <style>{`
         .products-view {
@@ -295,11 +357,60 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
           margin-bottom: 32px;
         }
 
+        .category-bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 16px;
+          margin-bottom: 24px;
+        }
+
         .category-row {
           display: flex;
           flex-wrap: wrap;
           gap: 10px;
-          margin-bottom: 24px;
+        }
+
+        .compare-modal-trigger-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          padding: 10px 20px;
+          border-radius: 999px;
+          border: 1px solid rgba(140, 160, 255, 0.35);
+          background: linear-gradient(135deg, rgba(18, 0, 183, 0.3), rgba(94, 43, 79, 0.3));
+          color: #FFFFFF;
+          font-family: inherit;
+          font-size: 13px;
+          font-weight: 500;
+          cursor: pointer;
+          white-space: nowrap;
+          flex-shrink: 0;
+          transition: all 0.2s ease;
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+        }
+
+        .compare-modal-trigger-btn:hover {
+          background: linear-gradient(135deg, #1200B7, #5E2B4F);
+          border-color: rgba(255, 255, 255, 0.4);
+          transform: translateY(-1px);
+          box-shadow: 0 6px 20px rgba(18, 0, 183, 0.4);
+        }
+
+        .compare-btn-icon {
+          width: 16px;
+          height: 16px;
+        }
+
+        @media (max-width: 768px) {
+          .category-bar {
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 12px;
+          }
+          .category-row {
+            width: 100%;
+          }
         }
 
         .chip {

@@ -409,7 +409,15 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
     setOpenExplain((p) => ({ ...p, [cat]: isOpening }));
 
     const chosen = slots[cat].chosen;
-    if (isOpening && chosen && !explanations[cat]) {
+    if (isOpening && chosen) {
+      const existing = explanations[cat] || fullBuildAi?.componentExplanations?.[cat];
+      if (existing) {
+        if (!explanations[cat]) {
+          setExplanations((p) => ({ ...p, [cat]: existing }));
+        }
+        return;
+      }
+
       setExplaining((p) => ({ ...p, [cat]: true }));
       try {
         const text = await explainComponentChoice({
@@ -476,6 +484,12 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
         issues: compatibilityIssues.length > 0 ? compatibilityIssues : undefined,
       });
       setFullBuildAi(response);
+      if (response.componentExplanations) {
+        setExplanations((prev) => ({
+          ...prev,
+          ...response.componentExplanations,
+        }));
+      }
     } catch (err) {
       console.error('[BuilderView] Full build review error:', err);
     } finally {
@@ -718,7 +732,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
                         {explaining[explainKey] ? (
                           <span className="ai-loading">Generating hardware explanation…</span>
                         ) : (
-                          explanations[explainKey] || 'No explanation available.'
+                          explanations[explainKey] || fullBuildAi?.componentExplanations?.[cat] || 'No explanation available.'
                         )}
                       </div>
                     )}

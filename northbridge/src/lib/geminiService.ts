@@ -237,6 +237,27 @@ async function callDirectGeminiJson<T>(promptText: string, maxOutputTokens = 100
 // 1. Builder Module: Full Build Structured JSON Explanation
 // ---------------------------------------------------------------------------
 
+function seedChoiceCaches(
+  components: Record<string, Product | null | undefined>,
+  componentExplanations: Record<string, string>,
+  useCase: string,
+  budget: number,
+  tier?: string
+): void {
+  if (!componentExplanations) return;
+  const budgetBucket = Math.round(budget / 10000);
+  for (const [cat, part] of Object.entries(components)) {
+    if (!part || !componentExplanations[cat]) continue;
+    const text = componentExplanations[cat];
+    const primaryKey = `choice:${cat}:${part.id}:${useCase}:${tier || 'auto'}:${budgetBucket}`;
+    setCache(primaryKey, text);
+    if (tier && tier !== 'auto') {
+      const fallbackKey = `choice:${cat}:${part.id}:${useCase}:auto:${budgetBucket}`;
+      setCache(fallbackKey, text);
+    }
+  }
+}
+
 export async function explainFullBuild(params: BuilderExplanationParams): Promise<BuilderExplanationResponse> {
   const { useCase, budget, tier, components, issues } = params;
   const partIds = Object.entries(components)
@@ -249,7 +270,11 @@ export async function explainFullBuild(params: BuilderExplanationParams): Promis
   const cached = getCached(cacheKey);
   if (cached) {
     try {
-      return JSON.parse(cached) as BuilderExplanationResponse;
+      const parsed = JSON.parse(cached) as BuilderExplanationResponse;
+      if (parsed?.componentExplanations) {
+        seedChoiceCaches(components, parsed.componentExplanations, useCase, budget, tier);
+      }
+      return parsed;
     } catch {
       // Fall through to query
     }
@@ -286,6 +311,9 @@ Respond ONLY with valid JSON matching this exact JSON schema:
     });
     if (!error && data?.result) {
       setCache(cacheKey, JSON.stringify(data.result));
+      if (data.result.componentExplanations) {
+        seedChoiceCaches(components, data.result.componentExplanations, useCase, budget, tier);
+      }
       return data.result;
     }
   } catch {
@@ -297,6 +325,9 @@ Respond ONLY with valid JSON matching this exact JSON schema:
     const directResult = await callDirectGeminiJson<BuilderExplanationResponse>(promptText, 1000);
     if (directResult && directResult.overallSummary) {
       setCache(cacheKey, JSON.stringify(directResult));
+      if (directResult.componentExplanations) {
+        seedChoiceCaches(components, directResult.componentExplanations, useCase, budget, tier);
+      }
       return directResult;
     }
   } catch (e) {
@@ -317,6 +348,7 @@ Respond ONLY with valid JSON matching this exact JSON schema:
     upgradePathAdvice: 'Standard expansion slots allow future memory and storage upgrades.',
   };
   setCache(cacheKey, JSON.stringify(fallbackResponse));
+  seedChoiceCaches(components, fallbackResponse.componentExplanations, useCase, budget, tier);
   return fallbackResponse;
 }
 
