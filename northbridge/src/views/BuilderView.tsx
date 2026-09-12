@@ -8,9 +8,14 @@ import type { PortsByPart } from '../shared/compatibility';
 import { estimatePerformanceScore } from '../shared/performanceScore';
 import { explainComponentChoice, explainAlternativeTradeoff, explainFullBuild, type BuilderExplanationResponse } from '../lib/geminiService';
 import bgImage from '../assets/main bg.png';
+import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
+import type { PageId } from '../models/NavigationModel';
+import { BuildCompletionModal } from './components/BuildCompletionModal';
 
 interface BuilderViewProps {
   builderVM: ReturnType<typeof useBuilderViewModel>;
+  authVM?: ReturnType<typeof useAuthViewModel>;
+  navigateTo?: (page: PageId) => void;
 }
 
 const CATEGORIES: Category[] = [...PART_CATEGORIES];
@@ -88,11 +93,13 @@ const productLabel = (p: Product) => cleanPartName(p.name, p.brand);
 const textFromSlots = (s: Record<Category, SlotState>): Record<Category, string> =>
   Object.fromEntries(CATEGORIES.map((c) => [c, s[c].chosen ? productLabel(s[c].chosen as Product) : ''])) as Record<Category, string>;
 
-export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
+export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, navigateTo }) => {
   const [budget, setBudget] = useState(50000);
   const [useCase, setUseCase] = useState<(typeof USE_CASES)[number]>('Gaming');
   const [brandFilter, setBrandFilter] = useState('');
   const [slots, setSlots] = useState<Record<Category, SlotState>>(emptySlots());
+  const [isCompletionModalOpen, setIsCompletionModalOpen] = useState(false);
+  const [completionModalTab, setCompletionModalTab] = useState<'receipt' | 'upload'>('receipt');
   const [partInputText, setPartInputText] = useState<Record<Category, string>>(emptyText());
   const [openSuggestFor, setOpenSuggestFor] = useState<Category | null>(null);
   const [openExplain, setOpenExplain] = useState<Record<string, boolean>>({});
@@ -562,6 +569,55 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
               : 'Generate Build'}
           </button>
           <button className="btn-clear" onClick={handleClear}>Clear Selection</button>
+
+          {/* Account Build Actions: Only visible when user has an account AND a build is generated / active */}
+          {authVM?.isLoggedIn && filledSlots.length > 0 && (
+            <div className="builder-account-panel">
+              <div className="account-panel-header">
+                <span className="account-panel-badge">BUILD COMPLETE</span>
+                <h4 className="account-panel-title">Your Build Is Ready!</h4>
+                <p className="account-panel-desc">
+                  {filledSlots.length} components · ₱{totalPrice.toLocaleString('en-PH')}
+                </p>
+              </div>
+
+              <div className="account-panel-buttons">
+                <button
+                  type="button"
+                  className="btn-account-action btn-account-receipt"
+                  onClick={() => {
+                    setCompletionModalTab('receipt');
+                    setIsCompletionModalOpen(true);
+                  }}
+                  title="Generate downloadable QR code and receipt to redeem in-store at Gilmore"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <rect x="3" y="3" width="7" height="7" />
+                    <rect x="14" y="3" width="7" height="7" />
+                    <rect x="14" y="14" width="7" height="7" />
+                    <rect x="3" y="14" width="7" height="7" />
+                  </svg>
+                  <span>Redeem In-Store (QR Receipt)</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn-account-action btn-account-upload"
+                  onClick={() => {
+                    setCompletionModalTab('upload');
+                    setIsCompletionModalOpen(true);
+                  }}
+                  title="Upload this build with a photo of your PC rig to completed builds"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                    <circle cx="12" cy="13" r="4" />
+                  </svg>
+                  <span>Upload to Completed Builds</span>
+                </button>
+              </div>
+            </div>
+          )}
         </aside>
 
         <main className="builder-results">
@@ -802,6 +858,22 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
         </main>
       </div>
 
+      {/* Build Completion Modal: In-Store QR Receipt (with download) OR Upload Rig to Completed Builds */}
+      <BuildCompletionModal
+        isOpen={isCompletionModalOpen}
+        onClose={() => setIsCompletionModalOpen(false)}
+        initialTab={completionModalTab}
+        slots={slots}
+        totalPrice={totalPrice}
+        useCase={useCase}
+        authVM={authVM}
+        onPublished={() => {
+          if (navigateTo) {
+            navigateTo('builds');
+          }
+        }}
+      />
+
       <style>{`
         .builder-view {
           position: relative;
@@ -947,6 +1019,94 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM }) => {
           border: 1px solid rgba(255, 255, 255, 0.15);
           color: #FFFFFF;
           margin-top: 10px;
+        }
+
+        .builder-account-panel {
+          margin-top: 20px;
+          padding: 16px;
+          border-radius: 12px;
+          background: rgba(99, 102, 241, 0.08);
+          border: 1px solid rgba(99, 102, 241, 0.25);
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          animation: panelSlideDown 0.25s ease;
+        }
+
+        @keyframes panelSlideDown {
+          from { opacity: 0; transform: translateY(-8px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+
+        .account-panel-header {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+
+        .account-panel-badge {
+          display: inline-block;
+          font-size: 10px;
+          font-weight: 800;
+          letter-spacing: 0.08em;
+          color: #a5b4fc;
+          text-transform: uppercase;
+        }
+
+        .account-panel-title {
+          font-size: 15px;
+          font-weight: 700;
+          color: #ffffff;
+          margin: 0;
+        }
+
+        .account-panel-desc {
+          font-size: 12px;
+          color: rgba(255, 255, 255, 0.65);
+          margin: 0;
+        }
+
+        .account-panel-buttons {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+
+        .btn-account-action {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          width: 100%;
+          padding: 10px 14px;
+          border-radius: 8px;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.2s ease;
+          border: 1px solid transparent;
+        }
+
+        .btn-account-upload {
+          background: linear-gradient(135deg, #4f46e5, #7c3aed);
+          color: #ffffff;
+        }
+
+        .btn-account-upload:hover {
+          background: linear-gradient(135deg, #4338ca, #6d28d9);
+          transform: translateY(-1px);
+        }
+
+        .btn-account-receipt {
+          background: rgba(255, 255, 255, 0.06);
+          border-color: rgba(255, 255, 255, 0.18);
+          color: #ffffff;
+        }
+
+        .btn-account-receipt:hover {
+          background: rgba(255, 255, 255, 0.12);
+          border-color: rgba(255, 255, 255, 0.3);
+          transform: translateY(-1px);
         }
 
         .builder-results {

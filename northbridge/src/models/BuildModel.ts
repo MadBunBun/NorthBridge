@@ -194,3 +194,53 @@ export interface CalculatorResult {
   discountAmount: number;
   total: number;
 }
+
+export interface ReceiptItem {
+  category: string;
+  name: string;
+  specs?: string;
+  price: number;
+}
+
+export interface BuildReceiptData {
+  receiptNumber: string;
+  date: string;
+  customerName: string;
+  customerEmail?: string;
+  useCase: string;
+  items: ReceiptItem[];
+  totalPrice: number;
+}
+
+export function encodeReceiptData(data: BuildReceiptData): string {
+  try {
+    const jsonStr = JSON.stringify(data);
+    const bytes = new TextEncoder().encode(jsonStr);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+  } catch (err) {
+    console.error('Failed to encode receipt data:', err);
+    return encodeURIComponent(JSON.stringify(data));
+  }
+}
+
+export function decodeReceiptData(encoded: string): BuildReceiptData | null {
+  try {
+    const binary = atob(encoded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const jsonStr = new TextDecoder().decode(bytes);
+    return JSON.parse(jsonStr);
+  } catch (err) {
+    try {
+      return JSON.parse(decodeURIComponent(encoded));
+    } catch {
+      return null;
+    }
+  }
+}

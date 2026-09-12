@@ -1,8 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigationViewModel } from './viewmodels/useNavigationViewModel';
 import { useBuilderViewModel } from './viewmodels/useBuilderViewModel';
 import { useAuthViewModel } from './viewmodels/useAuthViewModel';
 import { useSavedItemsViewModel } from './viewmodels/useSavedItemsViewModel';
+import type { BuildReceiptData } from './models/BuildModel';
+import { decodeReceiptData } from './models/BuildModel';
+import { BuildCompletionModal } from './views/components/BuildCompletionModal';
 import { Topbar } from './views/components/Topbar';
 import { Footer } from './views/components/Footer';
 import { HomeView } from './views/HomeView';
@@ -42,6 +45,24 @@ function App() {
     // Could reload saved builds if needed
   });
 
+  const [scannedReceipt, setScannedReceipt] = useState<BuildReceiptData | null>(null);
+
+  // Check URL query parameters for mobile QR scan (?receipt=...)
+  useEffect(() => {
+    try {
+      const searchParams = new URLSearchParams(window.location.search);
+      const receiptParam = searchParams.get('receipt');
+      if (receiptParam) {
+        const decoded = decodeReceiptData(receiptParam);
+        if (decoded) {
+          setScannedReceipt(decoded);
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to parse receipt from URL:', err);
+    }
+  }, []);
+
   useEffect(() => {
     if (!authVM.isLoggedIn) return;
     if (!(AUTH_ENTRY_PAGES as readonly string[]).includes(navigationVM.currentPage)) return;
@@ -68,7 +89,13 @@ function App() {
       case 'home':
         return <HomeView navigateTo={navigationVM.navigateTo} />;
       case 'builder':
-        return <BuilderView builderVM={builderVM} />;
+        return (
+          <BuilderView
+            builderVM={builderVM}
+            authVM={authVM}
+            navigateTo={navigationVM.navigateTo}
+          />
+        );
       case 'products':
         return (
           <ProductsView
@@ -152,6 +179,21 @@ function App() {
         {renderActiveView()}
       </main>
       {!isAdminRoute && <Footer navigateTo={navigationVM.navigateTo} />}
+
+      {/* Scanned QR Receipt Modal for mobile phone scans or shared direct links */}
+      {scannedReceipt && (
+        <BuildCompletionModal
+          isOpen={Boolean(scannedReceipt)}
+          initialTab="receipt"
+          onClose={() => {
+            setScannedReceipt(null);
+            const url = new URL(window.location.href);
+            url.searchParams.delete('receipt');
+            window.history.replaceState({}, document.title, url.pathname);
+          }}
+          receiptData={scannedReceipt}
+        />
+      )}
 
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
