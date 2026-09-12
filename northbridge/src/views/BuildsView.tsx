@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { PageId } from '../models/NavigationModel';
 import type { CommunityBuild as Build, CommunityBuildPart as BuildPart } from '../models/BuildModel';
-import { INITIAL_COMMUNITY_BUILDS as INITIAL_BUILDS } from '../models/BuildModel';
+import { getAllCommunityBuilds, saveCommunityBuild } from '../models/BuildModel';
+import type { Category, Product } from '../models/ProductModel';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
+import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import { uploadImageToR2 } from '../lib/storageService';
 import bgImage from '../assets/main bg.png';
 import heartIcon from '../assets/heart.svg';
@@ -58,6 +60,7 @@ interface BuildsViewProps {
   navigateTo: (page: PageId) => void;
   authVM: ReturnType<typeof useAuthViewModel>;
   savedItemsVM: ReturnType<typeof useSavedItemsViewModel>;
+  builderVM?: ReturnType<typeof useBuilderViewModel>;
   onRefreshBuilderState?: () => void;
 }
 
@@ -65,12 +68,28 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
   navigateTo,
   authVM,
   savedItemsVM,
+  builderVM,
   onRefreshBuilderState,
 }) => {
-  const [builds, setBuilds] = useState<Build[]>(INITIAL_BUILDS);
+  const [builds, setBuilds] = useState<Build[]>(() => getAllCommunityBuilds());
   const [query, setQuery] = useState('');
   const [sortMostPopular, setSortMostPopular] = useState(true);
   const [selectedBuild, setSelectedBuild] = useState<Build | null>(null);
+
+  // Sync community builds from localStorage and storage events
+  useEffect(() => {
+    const handleStorageChange = () => {
+      setBuilds(getAllCommunityBuilds());
+    };
+    window.addEventListener('storage', handleStorageChange);
+    setBuilds(getAllCommunityBuilds());
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
+
+  const currentAuthorName =
+    authVM?.user?.user_metadata?.first_name
+      ? `${authVM.user.user_metadata.first_name} ${authVM.user.user_metadata.last_name || ''}`.trim()
+      : authVM?.user?.email?.split('@')[0] || 'Community Builder';
 
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploadImage, setUploadImage] = useState<string | null>(null);
@@ -99,6 +118,23 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
   const closeModal = () => setSelectedBuild(null);
 
   const handleCopyToBuilder = () => {
+    if (!selectedBuild) return;
+
+    const partsToLoad: Record<string, Product | null> = {};
+    for (const part of selectedBuild.parts) {
+      partsToLoad[part.category] = {
+        id: `community-${part.category.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: part.name,
+        category: part.category as Category,
+        price: part.price,
+        specs: { Details: part.specs },
+        rating: 4.8,
+      };
+    }
+
+    if (builderVM) {
+      builderVM.loadParts(partsToLoad, selectedBuild.title);
+    }
     onRefreshBuilderState?.();
     closeModal();
     navigateTo('builder');
@@ -125,7 +161,13 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
     setPickProductName('');
   };
 
-  const openUploadModal = () => setShowUploadModal(true);
+  const openUploadModal = () => {
+    if (!authVM.isLoggedIn) {
+      navigateTo('login');
+      return;
+    }
+    setShowUploadModal(true);
+  };
   const closeUploadModal = () => {
     setShowUploadModal(false);
     resetUploadForm();
@@ -172,18 +214,23 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
   const handleSubmitUpload = () => {
     if (!uploadTitle.trim()) return;
 
+    const computedPrice =
+      Number(uploadPrice) || uploadParts.reduce((sum, p) => sum + p.price, 0);
+
     const newBuild: Build = {
       id: `build-${Date.now()}`,
-      author: 'Wonwoo',
+      author: currentAuthorName,
       title: uploadTitle.trim(),
-      description: uploadDescription.trim(),
+      description: uploadDescription.trim() || `Custom Gilmore build configured with ${uploadParts.length} components.`,
       imageUrl: uploadImage ?? undefined,
-      price: Number(uploadPrice) || 0,
+      price: computedPrice,
       likes: 0,
       parts: uploadParts,
     };
 
-    setBuilds((prev) => [newBuild, ...prev]);
+    const updated = saveCommunityBuild(newBuild);
+    setBuilds(updated);
+    window.dispatchEvent(new Event('storage'));
     closeUploadModal();
   };
 
@@ -321,8 +368,8 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
             </div>
 
             <div className="modal-head-author" style={{ marginBottom: 20 }}>
-              <span className="avatar" style={{ background: avatarColor('Wonwoo') }} />
-              <span className="modal-eyebrow">Wonwoo</span>
+              <span className="avatar" style={{ background: avatarColor(currentAuthorName) }} />
+              <span className="modal-eyebrow">{currentAuthorName}</span>
             </div>
 
             <label className={`upload-image-box${uploadingImage ? ' uploading' : ''}`}>

@@ -182,6 +182,36 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     return [...pool].sort((a, b) => Math.abs(a.price - target) - Math.abs(b.price - target));
   };
 
+  // Sync in any parts that were loaded into builderVM (e.g. from Community Builds or Profile)
+  useEffect(() => {
+    if (catalogLoading) return;
+    const hasIncomingParts = CATEGORIES.some((c) => Boolean(builderVM.selectedParts[c]));
+    if (!hasIncomingParts) return;
+
+    // Only populate if current slots are empty to avoid overwriting live user selections
+    const hasExistingPicks = CATEGORIES.some((c) => Boolean(slots[c].chosen));
+    if (hasExistingPicks) return;
+
+    const nextSlots = emptySlots();
+    for (const cat of CATEGORIES) {
+      const part = builderVM.selectedParts[cat];
+      if (part) {
+        const catalogMatch = catalog.find(
+          (p) => p.id === part.id || p.name.toLowerCase() === part.name.toLowerCase()
+        );
+        const chosen = catalogMatch || part;
+        const ranked = rankPool(cat, chosen.price).filter((p) => p.id !== chosen.id);
+        nextSlots[cat] = {
+          chosen,
+          alternatives: ranked.slice(0, 3),
+          source: 'manual',
+        };
+      }
+    }
+    setSlots(nextSlots);
+    setPartInputText(textFromSlots(nextSlots));
+  }, [catalogLoading, builderVM.selectedParts]);
+
   // Real auto-build: CSP search over every category at once, rather than
   // the old per-category price-proximity-to-target-share heuristic (which
   // had no idea whether the parts it picked were even compatible). Domains

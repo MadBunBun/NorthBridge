@@ -9,6 +9,7 @@ export interface ImageOptimizationOptions {
   maxHeight?: number;
   quality?: number;
   mimeType?: 'image/webp' | 'image/jpeg';
+  cropToAspectRatio?: number; // e.g. 16 / 9
 }
 
 export interface UploadResult {
@@ -19,8 +20,9 @@ export interface UploadResult {
 
 /**
  * Optimizes and resizes an image client-side before uploading.
- * Converts heavy JPG/PNG files (often 5-10MB from phones) into lightweight WebP (~150-300KB)
- * without visible quality loss, saving user bandwidth and R2 storage space.
+ * Converts heavy JPG/PNG files into lightweight WebP (~150-300KB).
+ * If cropToAspectRatio is provided (e.g. 16/9), automatically center-crops the image
+ * so any input ratio (1:1 square, 9:16 vertical, 4:3, etc.) fits the target frame perfectly!
  */
 export async function optimizeImage(
   file: File,
@@ -31,10 +33,11 @@ export async function optimizeImage(
     maxHeight = 1080,
     quality = 0.85,
     mimeType = 'image/webp',
+    cropToAspectRatio,
   } = options;
 
-  // If already a small SVG or GIF, don't re-compress on canvas (preserves animation/vectors)
-  if (file.type === 'image/svg+xml' || file.type === 'image/gif') {
+  // If already a small SVG or GIF and no crop requested, don't re-compress on canvas
+  if ((file.type === 'image/svg+xml' || file.type === 'image/gif') && !cropToAspectRatio) {
     return file;
   }
 
@@ -45,35 +48,69 @@ export async function optimizeImage(
       const img = new Image();
       img.onerror = () => reject(new Error('Failed to parse image data.'));
       img.onload = () => {
-        let { width, height } = img;
+        const naturalW = img.naturalWidth || img.width;
+        const naturalH = img.naturalHeight || img.height;
 
-        // Calculate proportional scale down
-        if (width > maxWidth || height > maxHeight) {
-          const ratio = Math.min(maxWidth / width, maxHeight / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
+        let sourceX = 0;
+        let sourceY = 0;
+        let sourceWidth = naturalW;
+        let sourceHeight = naturalH;
+
+        // Automatically center-crop to target aspect ratio if requested (e.g. 16:9)
+        if (cropToAspectRatio && cropToAspectRatio > 0) {
+          const currentRatio = naturalW / naturalH;
+          if (currentRatio > cropToAspectRatio) {
+            // Source is wider than target ratio -> crop horizontal sides, keep vertical center
+            const targetSourceWidth = Math.round(naturalH * cropToAspectRatio);
+            sourceX = Math.round((naturalW - targetSourceWidth) / 2);
+            sourceWidth = targetSourceWidth;
+            sourceHeight = naturalH;
+          } else if (currentRatio < cropToAspectRatio) {
+            // Source is taller than target ratio (e.g. 1:1, 4:3, 9:16 portrait) -> crop top/bottom
+            const targetSourceHeight = Math.round(naturalW / cropToAspectRatio);
+            sourceY = Math.round((naturalH - targetSourceHeight) / 2);
+            sourceHeight = targetSourceHeight;
+            sourceWidth = naturalW;
+          }
+        }
+
+        // Scale down proportionally if exceeding maxWidth / maxHeight
+        let destWidth = sourceWidth;
+        let destHeight = sourceHeight;
+        if (destWidth > maxWidth || destHeight > maxHeight) {
+          const ratio = Math.min(maxWidth / destWidth, maxHeight / destHeight);
+          destWidth = Math.round(destWidth * ratio);
+          destHeight = Math.round(destHeight * ratio);
         }
 
         const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = destWidth;
+        canvas.height = destHeight;
 
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          // Fallback to original if 2D context fails
           return resolve(file);
         }
 
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, width, height);
+        ctx.drawImage(
+          img,
+          sourceX,
+          sourceY,
+          sourceWidth,
+          sourceHeight,
+          0,
+          0,
+          destWidth,
+          destHeight
+        );
 
         canvas.toBlob(
           (blob) => {
             if (blob) {
               resolve(blob);
             } else {
-              // Canvas failed to export blob, fallback to original file
               resolve(file);
             }
           },
@@ -88,18 +125,41 @@ export async function optimizeImage(
 }
 
 /**
+ * Automatically crops any image file to 16:9 and generates a high-quality WebP preview URL.
+ */
+export async function cropImageTo16by9Preview(file: File): Promise<string> {
+  const blob = await optimizeImage(file, {
+    maxWidth: 1280,
+    maxHeight: 720,
+    cropToAspectRatio: 16 / 9,
+    quality: 0.9,
+    mimeType: 'image/webp',
+  });
+  return URL.createObjectURL(blob);
+}
+
+/**
  * Uploads an image file to Cloudflare R2 via the Supabase Edge Function 'r2-upload'.
+ * Automatically crops 'products' images to 16:9 aspect ratio so any image fits cleanly.
  * @param file The File object from an <input type="file">
  * @param folder Subfolder name in R2 (e.g. 'builds', 'products')
+ * @param options Optional optimization options
  * @returns UploadResult containing the public CDN URL
  */
 export async function uploadImageToR2(
   file: File,
-  folder: 'builds' | 'products' | 'general' = 'builds'
+  folder: 'builds' | 'products' | 'general' = 'builds',
+  options: ImageOptimizationOptions = {}
 ): Promise<UploadResult> {
   try {
+    // For products, automatically default to 16:9 center crop so non-16:9 photos fit seamlessly
+    const effectiveOptions: ImageOptimizationOptions = {
+      ...(folder === 'products' ? { cropToAspectRatio: 16 / 9 } : {}),
+      ...options,
+    };
+
     // 1. Optimize and compress image in browser
-    const optimizedBlob = await optimizeImage(file);
+    const optimizedBlob = await optimizeImage(file, effectiveOptions);
 
     // 2. Prepare multipart form data
     const formData = new FormData();

@@ -5,7 +5,7 @@ import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewMode
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import { useBuildsViewModel } from '../viewmodels/useBuildsViewModel';
 import { MOCK_PRODUCTS } from '../models/ProductModel';
-import { INITIAL_COMMUNITY_BUILDS } from '../models/BuildModel';
+import { getAllCommunityBuilds } from '../models/BuildModel';
 import { authViewStyles } from './components/AuthShared';
 import bgImage from '../assets/main bg.png';
 
@@ -99,7 +99,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
     navigateTo('builder');
   };
 
-  const savedCommunityBuilds = INITIAL_COMMUNITY_BUILDS.filter((b) => savedItemsVM.savedBuildIds.has(b.id));
+  const savedCommunityBuilds = getAllCommunityBuilds().filter((b) => savedItemsVM.savedBuildIds.has(b.id));
   const savedProducts = MOCK_PRODUCTS.filter((p) => savedItemsVM.savedProductIds.has(p.id));
 
   return (

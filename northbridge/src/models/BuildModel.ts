@@ -179,6 +179,36 @@ export const INITIAL_COMMUNITY_BUILDS: CommunityBuild[] = [
   },
 ];
 
+export function getAllCommunityBuilds(): CommunityBuild[] {
+  try {
+    const raw = localStorage.getItem('nb_community_builds');
+    if (raw) {
+      const parsed: CommunityBuild[] = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const customIds = new Set(parsed.map((b) => b.id));
+        const initialFiltered = INITIAL_COMMUNITY_BUILDS.filter((b) => !customIds.has(b.id));
+        return [...parsed, ...initialFiltered];
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to parse nb_community_builds from localStorage', err);
+  }
+  return INITIAL_COMMUNITY_BUILDS;
+}
+
+export function saveCommunityBuild(build: CommunityBuild): CommunityBuild[] {
+  try {
+    const raw = localStorage.getItem('nb_community_builds');
+    const existing: CommunityBuild[] = raw ? JSON.parse(raw) : [];
+    const updated = [build, ...existing.filter((b) => b.id !== build.id)];
+    localStorage.setItem('nb_community_builds', JSON.stringify(updated));
+    return getAllCommunityBuilds();
+  } catch (err) {
+    console.warn('Failed to save community build', err);
+    return getAllCommunityBuilds();
+  }
+}
+
 export interface CalculatorInput {
   baseCost: number;
   deliveryFee: number;

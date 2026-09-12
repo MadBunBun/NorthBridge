@@ -114,6 +114,7 @@ function App() {
             onRefreshBuilderState={builderVM.clearBuild}
             authVM={authVM}
             savedItemsVM={savedItemsVM}
+            builderVM={builderVM}
           />
         );
       case 'login':

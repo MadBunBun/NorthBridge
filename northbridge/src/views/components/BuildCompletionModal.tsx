@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import QRCode from 'qrcode';
 import type { BuildReceiptData, ReceiptItem, CommunityBuild, CommunityBuildPart } from '../../models/BuildModel';
-import { encodeReceiptData } from '../../models/BuildModel';
+import { encodeReceiptData, saveCommunityBuild } from '../../models/BuildModel';
 import type { Category, Product } from '../../models/ProductModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { uploadImageToR2 } from '../../lib/storageService';
@@ -206,13 +206,8 @@ export const BuildCompletionModal: React.FC<BuildCompletionModalProps> = ({
         parts: activeParts,
       };
 
-      try {
-        const existingRaw = localStorage.getItem('nb_community_builds');
-        const existing: CommunityBuild[] = existingRaw ? JSON.parse(existingRaw) : [];
-        localStorage.setItem('nb_community_builds', JSON.stringify([newBuild, ...existing]));
-      } catch (err) {
-        console.warn('Failed to store community build locally:', err);
-      }
+      saveCommunityBuild(newBuild);
+      window.dispatchEvent(new Event('storage'));
 
       onPublished?.(newBuild);
       setUploadSuccess(true);

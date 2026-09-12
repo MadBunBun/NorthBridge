@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import type { PageId } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { supabase } from '../../lib/supabaseClient';
-import { uploadImageToR2 } from '../../lib/storageService';
+import { uploadImageToR2, cropImageTo16by9Preview } from '../../lib/storageService';
 import { AdminLayout } from './AdminShared';
 import bgImage from '../../assets/main bg.png';
 import { findMatches } from '../../shared/matchName';
@@ -743,13 +743,19 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
       return;
     }
 
-    // Instant local preview
-    const previewUrl = URL.createObjectURL(file);
-    setForm((prev) => ({ ...prev, imageUrl: previewUrl }));
     setUploadingImage(true);
 
     try {
-      const result = await uploadImageToR2(file, 'products');
+      // Instant local preview automatically center-cropped to 16:9
+      try {
+        const previewUrl = await cropImageTo16by9Preview(file);
+        setForm((prev) => ({ ...prev, imageUrl: previewUrl }));
+      } catch {
+        setForm((prev) => ({ ...prev, imageUrl: URL.createObjectURL(file) }));
+      }
+
+      // Upload to Cloudflare R2 with automatic 16:9 center crop
+      const result = await uploadImageToR2(file, 'products', { cropToAspectRatio: 16 / 9 });
       setForm((prev) => ({ ...prev, imageUrl: result.publicUrl }));
     } catch (err: any) {
       console.error('[AdminProducts] Image upload failed:', err);
@@ -1170,7 +1176,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
                   <span className="upload-image-btn">Upload Image</span>
                 )}
               </label>
-              <p className="upload-image-hint">JPG or PNG, max 25MB, 16:9 landscape photos only.</p>
+              <p className="upload-image-hint">JPG, PNG, or WebP (max 25MB). Any ratio accepted — automatically center-cropped to 16:9.</p>
               {imageError && <p className="upload-image-error">{imageError}</p>}
 
               <div className="form-grid">
@@ -1855,7 +1861,7 @@ const adminProductsStyles = `
     align-items: center;
     justify-content: center;
     width: 100%;
-    aspect-ratio: 16 / 8;
+    aspect-ratio: 16 / 9;
     border-radius: 14px;
     background: #3A3A42;
     margin-bottom: 8px;
