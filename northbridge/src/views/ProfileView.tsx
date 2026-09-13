@@ -1,11 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import type { PageId } from '../models/NavigationModel';
 import { MAX_AVATAR_BYTES, type useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import { useBuildsViewModel } from '../viewmodels/useBuildsViewModel';
 import { MOCK_PRODUCTS } from '../models/ProductModel';
-import { getAllCommunityBuilds } from '../models/BuildModel';
+import type { CommunityBuild } from '../models/BuildModel';
+import { fetchCommunityBuilds, getCachedCommunityBuilds } from '../models/BuildModel';
 import { authViewStyles } from './components/AuthShared';
 import bgImage from '../assets/main bg.png';
 
@@ -99,7 +100,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
     navigateTo('builder');
   };
 
-  const savedCommunityBuilds = getAllCommunityBuilds().filter((b) => savedItemsVM.savedBuildIds.has(b.id));
+  const [communityBuilds, setCommunityBuilds] = useState<CommunityBuild[]>(() => getCachedCommunityBuilds());
+
+  useEffect(() => {
+    fetchCommunityBuilds().then(setCommunityBuilds);
+  }, []);
+
+  const savedCommunityBuilds = communityBuilds.filter((b) => savedItemsVM.savedBuildIds.has(b.id));
   const savedProducts = MOCK_PRODUCTS.filter((p) => savedItemsVM.savedProductIds.has(p.id));
 
   return (

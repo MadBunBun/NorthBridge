@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { Category, Product } from '../../models/ProductModel';
 import type { CommunityBuild, CommunityBuildPart } from '../../models/BuildModel';
+import { saveCommunityBuild } from '../../models/BuildModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { uploadImageToR2 } from '../../lib/storageService';
 import { cleanPartName } from '../BuilderView';
@@ -97,14 +98,9 @@ export const BuildUploadModal: React.FC<BuildUploadModalProps> = ({
         parts: activeParts,
       };
 
-      // 3. Persist to localStorage community list
-      try {
-        const existingRaw = localStorage.getItem('nb_community_builds');
-        const existing: CommunityBuild[] = existingRaw ? JSON.parse(existingRaw) : [];
-        localStorage.setItem('nb_community_builds', JSON.stringify([newBuild, ...existing]));
-      } catch (err) {
-        console.warn('Failed to persist community build locally:', err);
-      }
+      // 3. Persist to Supabase and cache
+      await saveCommunityBuild(newBuild, authVM?.user?.id);
+      window.dispatchEvent(new Event('storage'));
 
       onPublished?.(newBuild);
       setSuccess(true);

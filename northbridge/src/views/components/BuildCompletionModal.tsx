@@ -206,7 +206,7 @@ export const BuildCompletionModal: React.FC<BuildCompletionModalProps> = ({
         parts: activeParts,
       };
 
-      saveCommunityBuild(newBuild);
+      await saveCommunityBuild(newBuild, authVM?.user?.id);
       window.dispatchEvent(new Event('storage'));
 
       onPublished?.(newBuild);
