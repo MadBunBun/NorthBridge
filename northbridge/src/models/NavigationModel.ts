@@ -3,6 +3,7 @@ export type PageId =
   | 'builder'
   | 'products'
   | 'calculator'
+  | 'comparison'
   | 'builds'
   | 'profile'
   | 'login'
@@ -25,6 +26,7 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
   { id: 'home', label: 'Home', icon: '🏠' },
   { id: 'builder', label: 'Builder', icon: '🛠️' },
   { id: 'calculator', label: 'Calculator', icon: '🧮' },
+  { id: 'comparison', label: 'Comparison', icon: '⚖️' },
   { id: 'products', label: 'Products', icon: '📦' },
   { id: 'builds', label: 'Community', icon: '💻' }
 ];

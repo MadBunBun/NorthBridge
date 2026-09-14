@@ -12,6 +12,7 @@ import { HomeView } from './views/HomeView';
 import { ProductsView } from './views/ProductsView';
 import { BuilderView } from './views/BuilderView';
 import { CalculatorView } from './views/CalculatorView';
+import { ComparisonView } from './views/ComparisonView';
 import { BuildsView } from './views/BuildsView';
 import { LoginView } from './views/LoginView';
 import { SignupView } from './views/SignupView';
@@ -107,6 +108,13 @@ function App() {
         );
       case 'calculator':
         return <CalculatorView />;
+      case 'comparison':
+        return (
+          <ComparisonView
+            onSelectProduct={builderVM.selectPart}
+            navigateTo={navigationVM.navigateTo}
+          />
+        );
       case 'builds':
         return (
           <BuildsView
