@@ -104,7 +104,7 @@ export const CalculatorView: React.FC = () => {
   const [wattageInput, setWattageInput] = useState({ cpu: '', gpu: '', system: '' });
   const [psuInventory, setPsuInventory] = useState<PsuOption[]>([]);
 
-  // AI Explanation States for calculator modules
+  // AI Explanation States
   const [perfAi, setPerfAi] = useState<PerformanceExplanationResponse | null>(null);
   const [perfAiLoading, setPerfAiLoading] = useState(false);
 
@@ -275,7 +275,7 @@ export const CalculatorView: React.FC = () => {
 
   return (
     <div className="calculator-view">
-      <div className="calculator-tabs topbar-pill" role="tablist" aria-label="Calculator type">
+      <div className="calculator-tabs" role="tablist" aria-label="Calculator type">
         <button
           type="button"
           role="tab"
@@ -348,33 +348,41 @@ export const CalculatorView: React.FC = () => {
 
         <div className="calculator-col">
           <div className="info-card result-card">
-            <h2 className="card-title">Result</h2>
+            <h2 className="card-title">Estimated Performance Result</h2>
 
             {!result ? (
-              <div className="result-empty">Estimate to see results</div>
+              <div className="result-empty">Calculate to see results</div>
             ) : (
               <div className="result-filled">
-                <div>
-                  <span className="result-percentage">{result.performanceScore}</span>
+                <div className="result-headline">
+                  <div className="result-headline-row">
+                    <span className="result-percentage">{result.performanceScore}</span>
+                    {currentTier && (
+                      <span className="tier-badge" style={{ borderColor: currentTier.color, color: currentTier.color }}>
+                        {currentTier.label}
+                      </span>
+                    )}
+                  </div>
                   <span className="result-label">Estimated performance score</span>
-                  {currentTier && (
-                    <span className="tier-badge" style={{ borderColor: currentTier.color, color: currentTier.color }}>
-                      {currentTier.label}
-                    </span>
-                  )}
                 </div>
 
-                <div className="score-row">
-                  <span className="load-label">CPU score</span>
-                  <span>{result.cpuScore}</span>
+                <div className="score-block">
+                  <span className="load-label">CPU Score</span>
+                  <div className="score-row">
+                    <span className="score-name">{selected.cpu?.label}</span>
+                    <span className="score-value">{result.cpuScore}</span>
+                  </div>
                 </div>
-                <div className="score-row">
-                  <span className="load-label">GPU score</span>
-                  <span>{result.gpuScore}</span>
+                <div className="score-block">
+                  <span className="load-label">GPU Score</span>
+                  <div className="score-row">
+                    <span className="score-name">{selected.gpu?.label}</span>
+                    <span className="score-value">{result.gpuScore}</span>
+                  </div>
                 </div>
 
                 <div className="ai-explanation">
-                  Computed as the geometric mean of the CPU and GPU benchmark scores (√(cpu × gpu)) — rewards
+                  <strong>How it's calculated:</strong> Computed as the geometric mean of the CPU and GPU benchmark scores (√(cpu × gpu)) — rewards
                   balanced builds without ignoring the stronger part entirely.
                 </div>
 
@@ -424,7 +432,7 @@ export const CalculatorView: React.FC = () => {
           </div>
 
           <div className="info-card">
-            <h2 className="card-title">What the score means</h2>
+            <h2 className="card-title">Results Breakdown</h2>
             <div className="tier-legend">
               {PERFORMANCE_TIERS.map((tier, i) => {
                 const next = PERFORMANCE_TIERS[i + 1];
@@ -432,10 +440,9 @@ export const CalculatorView: React.FC = () => {
                 const isCurrent = currentTier?.label === tier.label;
                 return (
                   <div key={tier.label} className={`legend-row${isCurrent ? ' legend-row-active' : ''}`}>
-                    <span className="legend-swatch" style={{ background: tier.color }} />
-                    <span className="legend-tier-name">{tier.label}</span>
-                    <span className="legend-range">{range}</span>
-                    <span className="legend-desc">{tier.description}</span>
+                    <span className="legend-text">
+                      <strong style={{ color: tier.color }}>({range}) {tier.label}:</strong> {tier.description}
+                    </span>
                   </div>
                 );
               })}
@@ -446,72 +453,84 @@ export const CalculatorView: React.FC = () => {
     ) : (
       <>
           <div className="wattage-layout">
-            <div className="info-card wattage-input-card">
+            <div className="info-card wattage-guide-card">
             <h2 className="card-title">Calculate your system's total power draw.</h2>
             <p className="card-text">Enter the expected peak draw for your main components and the rest of your system. The calculation includes 20% headroom for power spikes and sustained demand.</p>
             <p className="card-text">Use exact power ratings for each component found in your component's packaging or the manufacturer's website.</p>
-            <p className="card-text">In putting your system's total wattage, use the following guidelines: </p>
-            <p className="card-text">
-                                     - CPU Cooler: around 5-15W (may vary on cooler model)<br />
-                                     - Motherboard: around 15-80W (may vary on motherboard model)<br />
-                                     - RAM sticks: around ~3-4W each<br />
-                                     - NVME SSD: up to 9W each (PCIe Gen5 can go up to 11W+)<br />
-                                     - SATA SSD: up to 5W each<br />
-                                     - Hard Drives: 5W per drive (2.5" HDDs) or up to 25W per drive (3.5" HDDs)<br />
-                                     - Case Fans: around ~12W<br />
-                                     Account for every component present in your system and add their wattages. Use this as the total system wattage.</p>
-            <label className="field-label" htmlFor="wattage-cpu">CPU wattage</label>
-            <div className="wattage-input-wrap">
-              <input id="wattage-cpu" className="search-select" type="number" min="0" max="999" step="1" inputMode="numeric" placeholder="0" value={wattageInput.cpu} onChange={(event) => updateWattage('cpu', event.target.value)} />
-              <span>W</span>
-            </div>
+            <p className="card-text">In putting your system's total wattage, use the following guidelines:</p>
+            <ul className="wattage-guidelines">
+              <li><strong>CPU Cooler:</strong> around 5-15W (may vary on cooler model)</li>
+              <li><strong>Motherboard:</strong> around 15-80W (may vary on motherboard model)</li>
+              <li><strong>RAM sticks:</strong> around ~3-4W each</li>
+              <li><strong>NVME SSD:</strong> up to 9W each (PCIe Gen5 can go up to 11W+)</li>
+              <li><strong>SATA SSD:</strong> up to 5W each</li>
+              <li><strong>Hard Drives:</strong> 5W per drive (2.5" HDDs) or up to 25W per drive (3.5" HDDs)</li>
+              <li><strong>Case Fans:</strong> around ~12W</li>
+            </ul>
+            <p className="card-text">Account for every component present in your system and add their wattages. Use this as the total system wattage.</p>
+          </div>
 
-            <label className="field-label" htmlFor="wattage-gpu">GPU wattage</label>
-            <div className="wattage-input-wrap">
-              <input id="wattage-gpu" className="search-select" type="number" min="0" max="999" step="1" inputMode="numeric" placeholder="0" value={wattageInput.gpu} onChange={(event) => updateWattage('gpu', event.target.value)} />
-              <span>W</span>
-            </div>
+            <div className="info-card wattage-fields-card">
+              <h2 className="card-title">Wattage Input</h2>
+              <label className="field-label" htmlFor="wattage-cpu">CPU Wattage</label>
+              <div className="wattage-input-wrap">
+                <input id="wattage-cpu" className="search-select" type="number" min="0" max="999" step="1" inputMode="numeric" placeholder="0" value={wattageInput.cpu} onChange={(event) => updateWattage('cpu', event.target.value)} />
+                <span>W</span>
+              </div>
 
-            <label className="field-label" htmlFor="wattage-system">Total System Wattage (other PC components)</label>
-            <div className="wattage-input-wrap">
-              <input id="wattage-system" className="search-select" type="number" min="0" max="999" step="1" inputMode="numeric" placeholder="0" value={wattageInput.system} onChange={(event) => updateWattage('system', event.target.value)} />
-              <span>W</span>
+              <label className="field-label" htmlFor="wattage-gpu">GPU Wattage</label>
+              <div className="wattage-input-wrap">
+                <input id="wattage-gpu" className="search-select" type="number" min="0" max="999" step="1" inputMode="numeric" placeholder="0" value={wattageInput.gpu} onChange={(event) => updateWattage('gpu', event.target.value)} />
+                <span>W</span>
+              </div>
+
+              <label className="field-label" htmlFor="wattage-system">Total System Wattage (other part)</label>
+              <div className="wattage-input-wrap">
+                <input id="wattage-system" className="search-select" type="number" min="0" max="999" step="1" inputMode="numeric" placeholder="0" value={wattageInput.system} onChange={(event) => updateWattage('system', event.target.value)} />
+                <span>W</span>
+              </div>
             </div>
           </div>
 
-            <div className="info-card result-card wattage-result-card">
-            <h2 className="card-title">Calculated System TDP</h2>
-            <div className="result-filled">
-              <div>
-                <span className="result-percentage">{calculatedTDP}W</span>
-                <span className="result-label">Total calculated system TDP</span>
-              </div>
-              <div className="score-row">
-                <span className="load-label">Estimated peak draw</span>
-                <span><strong>{totalWattage}W</strong></span>
-              </div>
-              <span className="result-label">The calculation includes 20% headroom for transient spikes and sustained system demand.</span>
-              {hasCalculatedWattage && (
+            <div className="info-card result-card wattage-result-card" style={{ marginTop: '20px' }}>
+            <h2 className="card-title">Calculated System TDP Result</h2>
+            {!hasCalculatedWattage ? (
+              <div className="result-empty">Calculate to see results</div>
+            ) : (
+              <div className="result-filled">
+                <div className="tdp-stats-row">
+                  <div className="tdp-stat">
+                    <span className="result-percentage">{calculatedTDP}W</span>
+                    <span className="result-label">Total calculated system TDP</span>
+                  </div>
+                  <div className="tdp-stat tdp-stat-secondary">
+                    <span className="tdp-secondary-value">{totalWattage}W</span>
+                    <span className="result-label">Estimated Peak Draw</span>
+                  </div>
+                </div>
+                <span className="result-label">The calculation includes 20% headroom for transient spikes and sustained system demand.</span>
+
                 <div className="ai-explanation">
                   Your total power draw was calculated using the following formula: <br />
-                  <strong>Total System Wattage = {wattageInput.cpu} + {wattageInput.gpu} + {wattageInput.system} = Result x 1.2 (20% headroom) = {calculatedTDP} Watts</strong><br />
+                  <strong>Total System Wattage = {wattageInput.cpu || 0} + {wattageInput.gpu || 0} + {wattageInput.system || 0} = Result x 1.2 (20% headroom) = {calculatedTDP} Watts</strong>
                 </div>
-              )}
-              {hasCalculatedWattage && (
-                <div className="ai-explanation">
+
+                <div className="psu-suggestion">
+                  <span className="psu-suggestion-label">Suggested Power Supply</span>
                   {recommendedPsu ? (
-                    <>
-                      <strong>Suggested power supply: {recommendedPsu.name} ({recommendedPsu.capacity}W)</strong><br />
-                      This is the smallest power supply capacity in the current inventory that meets the calculated
-                      TDP, with room for transient spikes and sustained system demand.
-                    </>
+                    <div className="psu-card">
+                      <div className="psu-card-name">{recommendedPsu.capacity}Watts {recommendedPsu.name}</div>
+                      <div className="psu-card-desc">
+                        Meets the calculated TDP, with room for transient spikes and sustained system demand.
+                      </div>
+                    </div>
                   ) : (
-                    <>No power supply in the current inventory meets the calculated TDP of {calculatedTDP}W.</>
+                    <div className="psu-card psu-card-empty">
+                      No power supply in the current inventory meets the calculated TDP of {calculatedTDP}W.
+                    </div>
                   )}
                 </div>
-              )}
 
-              {hasCalculatedWattage && totalWattage > 0 && (
                 <div className="calc-ai-section">
                   <div className="calc-ai-header">
                     <div>
@@ -545,17 +564,19 @@ export const CalculatorView: React.FC = () => {
                     </div>
                   )}
                 </div>
-              )}
-            </div>
-          </div>
+              </div>
+            )}
           </div>
           <div className="info-card wattage-info-card">
             <h2 className="card-title">Why should I calculate my system's power draw?</h2>
             <p className="card-text">
-              Electricity is a major part of your system, even if it isn't immediately obvious. Calculating your system's potential power draw beforehand in PC building is essential, as it helps you pick the right power supply for your setup. Picking just the right power supply with enough power ensures that your system stays stable under normal or heavy loads, and none of your components suffer when power fluctuations happen. In PC building, a general rule of thumb is that never get a power supply that is just around the same capacity as your system's power draw. It limits your upgradability, bottlenecks your system when new parts are added, or could become unstable when power issues happen. Your system's power supply should always at least account for 20% headroom that allows for a more stable system and provides room for future hardware upgrades. <br />
-              <br />
-              <strong>Never skip out on your power supply. Skipping out on it and buying a dubious, cheaper alternative can prove to be costly later down the line. Power supplies from reputable brands are always worth the extra penny, and look out for their 80 PLUS certification. This ensures that your power supply is efficient, is able to handle heavy loads and can last for a long time. </strong>
+              Electricity is a major part of your system, even if it isn't immediately obvious. Knowing your power draw beforehand helps you pick the right PSU for your setup.
             </p>
+            <ul className="wattage-guidelines">
+              <li><strong>Match your PSU to your system</strong> — Getting a PSU with the right capacity keeps your system stable under normal and heavy loads, so your components don't suffer from power fluctuations.</li>
+              <li><strong>Leave at least 20% headroom</strong> — Avoid PSUs that just barely cover your system's draw. It limits upgradability, can bottleneck your system when new parts are added, and may cause instability over time.</li>
+              <li><strong>Don't skimp on quality</strong> — A cheap, dubious PSU can cost you more down the line. Stick to reputable brands and look for 80 PLUS certification — it's a good sign of efficiency, reliability, and lifespan.</li>
+            </ul>
           </div>
         </>
       )}
@@ -563,17 +584,19 @@ export const CalculatorView: React.FC = () => {
       <style>{`
         :root {
           --gradient: linear-gradient(135deg, #1200B7, #5E2B4F);
-          --gradient-soft: linear-gradient(135deg, rgba(18, 0, 183, 0.1), rgba(94, 43, 79, 0.1));
-          --border-soft: rgba(255, 255, 255, 0.12);
+          --gradient-soft: linear-gradient(135deg, rgba(18, 0, 183, 0.08), rgba(94, 43, 79, 0.08));
+          --border-soft: rgba(255, 255, 255, 0.1);
           --border-strong: rgba(255, 255, 255, 0.2);
           --text: #FFFFFF;
-          --text-dim: rgba(255, 255, 255, 0.7);
+          --text-dim: rgba(255, 255, 255, 0.68);
           --text-faint: rgba(255, 255, 255, 0.45);
-          --fs-xl: 64px;
-          --fs-lg: 24px;
-          --fs-md: 18px;
+          --accent: #8B7CF6;
+          --fs-xl: 52px;
+          --fs-lg: 22px;
+          --fs-md: 16px;
           --fs-sm: 12px;
           --fw-bold: 700;
+          --fw-semibold: 600;
           --fw-medium: 500;
           --fw-regular: 400;
         }
@@ -584,7 +607,7 @@ export const CalculatorView: React.FC = () => {
           min-height: 100vh;
           color: #FFFFFF;
           box-sizing: border-box;
-          padding: 0 64px 96px;
+          padding: 32px 64px 96px;
         }
 
         .calculator-view::before {
@@ -599,38 +622,49 @@ export const CalculatorView: React.FC = () => {
         }
 
         .calculator-header {
-          margin-bottom: 40px;
+          margin-bottom: 32px;
         }
 
         .calculator-tabs {
-          justify-content: center;
-          width: fit-content;
-          margin: 12px auto 40px;
-          padding: 6px;
-          border-radius: 999px;
+          display: flex;
+          align-items: center;
+          gap: 40px;
+          width: 100%;
+          margin: 0 0 32px;
+          padding: 0;
+          border-bottom: 1px solid var(--border-soft);
         }
 
         .calculator-tab {
+          position: relative;
           border: 0;
-          border-radius: 999px;
-          padding: 12px 24px;
           background: transparent;
-          color: var(--text-dim);
+          color: var(--text-faint);
           font: inherit;
           font-size: var(--fs-md);
+          font-weight: var(--fw-medium);
           cursor: pointer;
+          padding: 0 0 16px;
+          margin-bottom: -1px;
+          border-bottom: 2px solid transparent;
+          transition: color 0.15s ease, border-color 0.15s ease;
         }
 
-        .calculator-tab:hover,
+        .calculator-tab:hover {
+          color: var(--text-dim);
+        }
+
         .calculator-tab.active {
           color: var(--text);
-          background: var(--gradient);
+          font-weight: var(--fw-semibold);
+          border-bottom-color: var(--accent);
         }
 
         .page-title {
           font-size: var(--fs-xl);
           font-weight: var(--fw-bold);
-          margin: 30px 0 12px;
+          margin: 0 0 12px;
+          line-height: 1.1;
         }
 
         .page-desc {
@@ -655,13 +689,31 @@ export const CalculatorView: React.FC = () => {
 
         .wattage-layout {
           display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 24px;
+          grid-template-columns: 74% 25%;
+          gap: 20px;
           align-items: stretch;
         }
 
         .wattage-info-card {
           margin-top: 24px;
+        }
+
+        .wattage-guidelines {
+          margin: 0 0 12px;
+          padding-left: 20px;
+          font-size: var(--fs-md);
+          color: var(--text-dim);
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+
+        .wattage-guidelines li {
+          line-height: 1.5;
+        }
+
+        .wattage-guidelines strong {
+          color: var(--text);
         }
 
         .wattage-input-wrap {
@@ -682,9 +734,10 @@ export const CalculatorView: React.FC = () => {
 
         .info-card {
           background: var(--gradient-soft);
+          background-color: rgba(20, 12, 36, 0.35);
           border: 1px solid var(--border-soft);
-          border-radius: 16px;
-          padding: 32px;
+          border-radius: 20px;
+          padding: 28px 32px;
         }
 
         .card-title {
@@ -698,6 +751,7 @@ export const CalculatorView: React.FC = () => {
           font-weight: var(--fw-regular);
           color: var(--text-dim);
           margin: 0 0 12px;
+          line-height: 1.5;
         }
 
         .card-text:last-child {
@@ -814,14 +868,27 @@ export const CalculatorView: React.FC = () => {
           gap: 20px;
         }
 
+        .result-headline {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+
+        .result-headline-row {
+          display: flex;
+          align-items: center;
+          gap: 16px;
+        }
+
         .result-percentage {
           font-size: var(--fs-xl);
           font-weight: var(--fw-bold);
-          display: block;
+          display: inline-block;
           background: var(--gradient);
           -webkit-background-clip: text;
           background-clip: text;
           color: transparent;
+          line-height: 1;
         }
 
         .result-label {
@@ -831,11 +898,29 @@ export const CalculatorView: React.FC = () => {
           color: var(--text-dim);
         }
 
+        .score-block {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+
         .score-row {
           display: flex;
           justify-content: space-between;
+          align-items: baseline;
+          gap: 12px;
           font-size: var(--fs-md);
-          color: var(--text-dim);
+          color: var(--text);
+        }
+
+        .score-name {
+          color: var(--text);
+        }
+
+        .score-value {
+          font-weight: var(--fw-semibold);
+          color: var(--text);
+          white-space: nowrap;
         }
 
         .load-label {
@@ -854,6 +939,11 @@ export const CalculatorView: React.FC = () => {
           padding: 12px 16px;
           background: rgba(76, 110, 245, 0.06);
           border-radius: 0 8px 8px 0;
+          line-height: 1.5;
+        }
+
+        .ai-explanation strong {
+          color: var(--text);
         }
 
         .ai-explanation-full {
@@ -873,7 +963,7 @@ export const CalculatorView: React.FC = () => {
         }
 
         .calc-ai-section {
-          margin-top: 20px;
+          margin-top: 4px;
           padding-top: 16px;
           border-top: 1px solid var(--border-soft);
           display: flex;
@@ -896,7 +986,7 @@ export const CalculatorView: React.FC = () => {
         }
 
         .calc-ai-subtitle {
-          font-size: var(--fs-xs);
+          font-size: var(--fs-sm);
           color: var(--text-dim);
           margin-top: 2px;
         }
@@ -908,92 +998,13 @@ export const CalculatorView: React.FC = () => {
           white-space: nowrap;
         }
 
-        .ai-structured-content {
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-          margin-top: 4px;
-        }
-
-        .ai-block {
-          padding: 12px 14px;
-          background: rgba(76, 110, 245, 0.05);
-          border-left: 3px solid #4C6EF5;
-          border-radius: 0 8px 8px 0;
-        }
-
-        .ai-block-warning {
-          border-left-color: #f59e0b;
-          background: rgba(245, 158, 11, 0.06);
-        }
-
-        .ai-block-balanced {
-          border-left-color: #2ed573;
-          background: rgba(46, 213, 115, 0.05);
-        }
-
-        .ai-block-label {
-          display: block;
-          font-size: 11px;
-          font-weight: 700;
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
-          color: #8CA0FF;
-          margin-bottom: 4px;
-        }
-
-        .ai-block-warning .ai-block-label {
-          color: #f59e0b;
-        }
-
-        .ai-block-balanced .ai-block-label {
-          color: #2ed573;
-        }
-
-        .ai-block-text {
-          font-size: var(--fs-sm);
-          line-height: 1.5;
-          color: var(--text);
-          margin: 0;
-        }
-
-        .ai-block-badge-wrap {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          margin-bottom: 4px;
-        }
-
-        .ai-tag {
-          display: inline-block;
-          font-size: 11px;
-          font-weight: 600;
-          padding: 2px 8px;
-          border-radius: 999px;
-          letter-spacing: 0.03em;
-          text-transform: uppercase;
-        }
-
-        .ai-tag-warn {
-          background: rgba(245, 158, 11, 0.15);
-          color: #fbbf24;
-          border: 1px solid rgba(245, 158, 11, 0.3);
-        }
-
-        .ai-tag-ok {
-          background: rgba(46, 213, 115, 0.15);
-          color: #2ed573;
-          border: 1px solid rgba(46, 213, 115, 0.3);
-        }
-
         .tier-badge {
           display: inline-block;
-          margin-top: 8px;
           font-size: var(--fs-sm);
           font-weight: var(--fw-medium);
           letter-spacing: 0.04em;
           text-transform: uppercase;
-          padding: 4px 12px;
+          padding: 4px 14px;
           border-radius: 999px;
           border: 1px solid;
           background: rgba(255, 255, 255, 0.04);
@@ -1006,12 +1017,8 @@ export const CalculatorView: React.FC = () => {
         }
 
         .legend-row {
-          display: grid;
-          grid-template-columns: 10px 96px 64px 1fr;
-          align-items: center;
-          gap: 12px;
-          padding: 10px 12px;
-          border-radius: 8px;
+          padding: 12px 14px;
+          border-radius: 10px;
           border: 1px solid transparent;
         }
 
@@ -1020,42 +1027,71 @@ export const CalculatorView: React.FC = () => {
           border-color: var(--border-soft);
         }
 
-        .legend-swatch {
-          width: 10px;
-          height: 10px;
-          border-radius: 999px;
+        .legend-text {
+          font-size: var(--fs-md);
+          color: var(--text-dim);
+          line-height: 1.5;
         }
 
-        .legend-tier-name {
-          font-size: var(--fs-md);
-          font-weight: var(--fw-medium);
+        /* Wattage Calculator */
+        .tdp-stats-row {
+          display: flex;
+          align-items: flex-end;
+          gap: 40px;
+          flex-wrap: wrap;
+        }
+
+        .tdp-stat {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        }
+
+        .tdp-secondary-value {
+          font-size: var(--fs-lg);
+          font-weight: var(--fw-bold);
           color: var(--text);
         }
 
-        .legend-range {
-          font-size: var(--fs-sm);
-          font-weight: var(--fw-regular);
-          color: var(--text-faint);
+        .psu-suggestion {
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
         }
 
-        .legend-desc {
+        .psu-suggestion-label {
           font-size: var(--fs-sm);
-          font-weight: var(--fw-regular);
+          font-weight: var(--fw-medium);
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #8CA0FF;
+        }
+
+        .psu-card {
+          background: #0B0714;
+          border: 1px solid var(--border-soft);
+          border-radius: 12px;
+          padding: 16px 18px;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+
+        .psu-card-name {
+          font-size: var(--fs-md);
+          font-weight: var(--fw-semibold);
+          color: var(--text);
+        }
+
+        .psu-card-desc {
+          font-size: var(--fs-sm);
           color: var(--text-dim);
+          line-height: 1.5;
         }
 
-        @media (max-width: 640px) {
-          .legend-row {
-            grid-template-columns: 10px 1fr;
-            grid-template-areas:
-              "swatch name"
-              "range range"
-              "desc desc";
-          }
-          .legend-swatch { grid-area: swatch; }
-          .legend-tier-name { grid-area: name; }
-          .legend-range { grid-area: range; }
-          .legend-desc { grid-area: desc; }
+        .psu-card-empty {
+          color: var(--text-faint);
+          font-size: var(--fs-md);
         }
 
         @media (max-width: 960px) {
@@ -1072,11 +1108,13 @@ export const CalculatorView: React.FC = () => {
           .calculator-tabs {
             width: 100%;
             box-sizing: border-box;
+            gap: 20px;
+            overflow-x: auto;
           }
 
           .calculator-tab {
-            flex: 1;
-            padding: 11px 12px;
+            flex: none;
+            padding-bottom: 12px;
             font-size: 14px;
           }
         }

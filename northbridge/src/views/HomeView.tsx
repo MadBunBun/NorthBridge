@@ -172,7 +172,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
 
         .hero-desc {
           font-size: 18px;
-          font-weight: 400;
           line-height: 1.6;
           color: rgba(255, 255, 255, 0.7);
           margin: 0 0 32px;
