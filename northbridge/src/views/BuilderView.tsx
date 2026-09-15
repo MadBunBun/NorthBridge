@@ -12,11 +12,14 @@ import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { PageId } from '../models/NavigationModel';
 import { ReceiptCompletionModal } from './components/ReceiptCompletionModal';
 import { UploadBuildCompletionModal } from './components/UploadBuildCompletionModal';
+import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
+import { SaveBuildConfirmationModal } from './components/SaveBuildConfirmationModal';
 
 interface BuilderViewProps {
   builderVM: ReturnType<typeof useBuilderViewModel>;
   authVM?: ReturnType<typeof useAuthViewModel>;
   navigateTo?: (page: PageId) => void;
+  savedItemsVM?: ReturnType<typeof useSavedItemsViewModel>;
 }
 
 const CATEGORIES: Category[] = [...PART_CATEGORIES];
@@ -95,7 +98,7 @@ const productLabel = (p: Product) => cleanPartName(p.name, p.brand);
 const textFromSlots = (s: Record<Category, SlotState>): Record<Category, string> =>
   Object.fromEntries(CATEGORIES.map((c) => [c, s[c].chosen ? productLabel(s[c].chosen as Product) : ''])) as Record<Category, string>;
 
-export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, navigateTo }) => {
+export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, navigateTo, savedItemsVM }) => {
   const [budget, setBudget] = useState(50000);
   const [useCase, setUseCase] = useState<(typeof USE_CASES)[number]>('Gaming');
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
@@ -103,6 +106,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
   const [slots, setSlots] = useState<Record<Category, SlotState>>(emptySlots());
   const [isCompletionModalOpen, setIsCompletionModalOpen] = useState(false);
   const [completionModalTab, setCompletionModalTab] = useState<'receipt' | 'upload'>('receipt');
+  const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [partInputText, setPartInputText] = useState<Record<Category, string>>(emptyText());
   const [openSuggestFor, setOpenSuggestFor] = useState<Category | null>(null);
   const [openExplain, setOpenExplain] = useState<Record<string, boolean>>({});
@@ -564,10 +568,11 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                 <button
                   type="button"
                   className="ready-action-btn"
-                  onClick={() => {
-                    // TODO: wire this to your actual "save build to profile" handler
-                    builderVM.saveBuild?.();
-                  }}
+                  onClick={() =>
+                    requireAuth(() => {
+                      setIsSaveModalOpen(true);
+                    })
+                  }
                 >
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
@@ -848,6 +853,23 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                         )}
                       </button>
                       <button className={`info-btn ${openExplain[explainKey] ? 'active' : ''}`} onClick={() => toggleExplain(cat)}>i</button>
+                      {savedItemsVM && (
+                        <button
+                          type="button"
+                          className={`bookmark-btn ${savedItemsVM.savedProductIds.has(chosen.id) ? 'active' : ''}`}
+                          onClick={() => {
+                            requireAuth(() => {
+                              savedItemsVM.toggleSavedProduct(chosen.id);
+                            });
+                          }}
+                          title={savedItemsVM.savedProductIds.has(chosen.id) ? 'Saved to profile (click to unsave)' : 'Save part to profile'}
+                          aria-label={savedItemsVM.savedProductIds.has(chosen.id) ? `Unsave ${chosen.name}` : `Save ${chosen.name}`}
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill={savedItemsVM.savedProductIds.has(chosen.id) ? '#8ca0ff' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                          </svg>
+                        </button>
+                      )}
                     </div>
 
                     {openExplain[explainKey] && (
@@ -947,6 +969,31 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
           if (navigateTo) {
             navigateTo('builds');
           }
+        }}
+      />
+
+      {/* Save Build to Profile Confirmation Modal */}
+      <SaveBuildConfirmationModal
+        isOpen={isSaveModalOpen}
+        onClose={() => setIsSaveModalOpen(false)}
+        slots={slots}
+        totalPrice={totalPrice}
+        initialBuildName={builderVM.buildName}
+        onConfirmSave={(savedName) => {
+          builderVM.setBuildName(savedName);
+          builderVM.saveBuild(savedName, authVM?.user?.id);
+        }}
+        onNavigateToProfile={() => {
+          setIsSaveModalOpen(false);
+          if (navigateTo) {
+            navigateTo('profile');
+          }
+        }}
+        onStartNewBuild={() => {
+          builderVM.clearBuild();
+          setSlots(emptySlots());
+          setPartInputText(emptyText());
+          setIsSaveModalOpen(false);
         }}
       />
 
@@ -1510,6 +1557,34 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
           background: linear-gradient(135deg, #1200B7, #5E2B4F);
           border-color: transparent;
           box-shadow: 0 0 10px rgba(94, 43, 79, 0.4);
+        }
+
+        .bookmark-btn {
+          width: 28px;
+          height: 28px;
+          border-radius: 50%;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          background: rgba(255, 255, 255, 0.05);
+          color: rgba(255, 255, 255, 0.7);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          flex-shrink: 0;
+          transition: all 0.15s ease;
+        }
+
+        .bookmark-btn:hover {
+          background: rgba(255, 255, 255, 0.12);
+          border-color: rgba(140, 160, 255, 0.4);
+          color: #8ca0ff;
+        }
+
+        .bookmark-btn.active {
+          background: rgba(140, 160, 255, 0.18);
+          border-color: #8ca0ff;
+          color: #8ca0ff;
+          box-shadow: 0 0 10px rgba(140, 160, 255, 0.3);
         }
 
         .anchor-warning {

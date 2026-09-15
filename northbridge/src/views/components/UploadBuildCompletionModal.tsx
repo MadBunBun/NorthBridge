@@ -16,6 +16,8 @@ interface UploadBuildCompletionModalProps {
   isOpen: boolean;
   onClose: () => void;
   slots?: Record<Category, SlotState>;
+  parts?: CommunityBuildPart[];
+  initialTitle?: string;
   receiptData?: BuildReceiptData | null;
   totalPrice?: number;
   useCase?: string;
@@ -27,13 +29,15 @@ export const UploadBuildCompletionModal: React.FC<UploadBuildCompletionModalProp
   isOpen,
   onClose,
   slots,
+  parts,
+  initialTitle,
   receiptData,
   totalPrice,
   useCase = 'Gaming',
   authVM,
   onPublished,
 }) => {
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(initialTitle || '');
   const [description, setDescription] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -46,8 +50,11 @@ export const UploadBuildCompletionModal: React.FC<UploadBuildCompletionModalProp
     if (isOpen) {
       setUploadSuccess(false);
       setUploadError(null);
+      if (initialTitle) {
+        setTitle(initialTitle);
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, initialTitle]);
 
   // Derive author name
   const authorName =
@@ -57,6 +64,7 @@ export const UploadBuildCompletionModal: React.FC<UploadBuildCompletionModalProp
 
   // Active parts list
   const activeParts: CommunityBuildPart[] = useMemo(() => {
+    if (parts && parts.length > 0) return parts;
     if (!slots) return [];
     return (Object.entries(slots) as [Category, SlotState][])
       .filter(([_, slot]) => Boolean(slot.chosen))
@@ -69,7 +77,7 @@ export const UploadBuildCompletionModal: React.FC<UploadBuildCompletionModalProp
           .join(' · '),
         price: slot.chosen!.price,
       }));
-  }, [slots]);
+  }, [slots, parts]);
 
   // Derive receipt-shaped data (only used here for totalPrice fallback)
   const receipt: BuildReceiptData = useMemo(() => {

@@ -8,6 +8,140 @@ export interface SavedBuild {
   totalPrice: number;
   createdAt: string;
   notes?: string;
+  userId?: string;
+}
+
+export function getCachedUserBuilds(userId?: string | null): SavedBuild[] {
+  try {
+    const raw = localStorage.getItem('northbridge_saved_builds');
+    if (raw) {
+      const parsed: SavedBuild[] = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return userId ? parsed.filter((b) => !b.userId || b.userId === userId) : parsed;
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to parse cached user builds:', err);
+  }
+  return [];
+}
+
+export async function fetchUserSavedBuilds(userId?: string | null): Promise<SavedBuild[]> {
+  const cached = getCachedUserBuilds(userId);
+  if (!userId) return cached;
+
+  try {
+    const { data, error } = await supabase
+      .from('nb_user_builds')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.warn('[BuildModel] fetchUserSavedBuilds from Supabase:', error.message);
+      return cached;
+    }
+
+    if (data && Array.isArray(data)) {
+      const supabaseBuilds: SavedBuild[] = data.map((row) => ({
+        id: row.id,
+        name: row.name,
+        parts: row.parts || {},
+        totalPrice: Number(row.total_price) || 0,
+        createdAt: row.created_at,
+        userId: row.user_id,
+      }));
+
+      // Merge with any local builds not yet present on remote
+      const allLocalRaw = localStorage.getItem('northbridge_saved_builds');
+      const allLocal: SavedBuild[] = allLocalRaw ? JSON.parse(allLocalRaw) : [];
+      const remoteIds = new Set(supabaseBuilds.map((b) => b.id));
+      const unsyncedLocal = allLocal.filter((b) => b.userId === userId && !remoteIds.has(b.id));
+
+      const merged = [...supabaseBuilds, ...unsyncedLocal];
+      try {
+        localStorage.setItem('northbridge_saved_builds', JSON.stringify(merged));
+      } catch (e) {
+        console.warn('Failed to update local builds cache:', e);
+      }
+      return merged;
+    }
+  } catch (err) {
+    console.warn('[BuildModel] fetchUserSavedBuilds error:', err);
+  }
+
+  return cached;
+}
+
+export async function saveUserPrivateBuild(
+  build: SavedBuild,
+  userId?: string | null
+): Promise<SavedBuild[]> {
+  // 1. Update local cache immediately for instant UI feedback
+  const allBuildsRaw = localStorage.getItem('northbridge_saved_builds');
+  const existing: SavedBuild[] = allBuildsRaw ? JSON.parse(allBuildsRaw) : [];
+  const updated = [build, ...existing.filter((b) => b.id !== build.id)];
+  try {
+    localStorage.setItem('northbridge_saved_builds', JSON.stringify(updated));
+  } catch (e) {
+    console.warn('Failed to cache user build in localStorage:', e);
+  }
+
+  // 2. Persist to Supabase if user is logged in
+  if (userId) {
+    try {
+      const { error } = await supabase.from('nb_user_builds').upsert({
+        id: build.id,
+        user_id: userId,
+        name: build.name,
+        parts: build.parts,
+        total_price: build.totalPrice,
+        created_at: build.createdAt,
+      });
+      if (error) {
+        console.warn('[BuildModel] Supabase saveUserPrivateBuild notice:', error.message);
+      }
+    } catch (err) {
+      console.warn('[BuildModel] Supabase network error saving user build:', err);
+    }
+  }
+
+  window.dispatchEvent(new Event('storage'));
+  return userId ? updated.filter((b) => !b.userId || b.userId === userId) : updated;
+}
+
+export async function deleteUserPrivateBuild(
+  buildId: string,
+  userId?: string | null
+): Promise<SavedBuild[]> {
+  // 1. Delete from local cache
+  const allBuildsRaw = localStorage.getItem('northbridge_saved_builds');
+  const existing: SavedBuild[] = allBuildsRaw ? JSON.parse(allBuildsRaw) : [];
+  const updated = existing.filter((b) => b.id !== buildId);
+  try {
+    localStorage.setItem('northbridge_saved_builds', JSON.stringify(updated));
+  } catch (e) {
+    console.warn('Failed to delete from local builds cache:', e);
+  }
+
+  // 2. Delete from Supabase if user is logged in
+  if (userId) {
+    try {
+      const { error } = await supabase
+        .from('nb_user_builds')
+        .delete()
+        .eq('id', buildId)
+        .eq('user_id', userId);
+      if (error) {
+        console.warn('[BuildModel] Supabase deleteUserPrivateBuild notice:', error.message);
+      }
+    } catch (err) {
+      console.warn('[BuildModel] Supabase network error deleting user build:', err);
+    }
+  }
+
+  window.dispatchEvent(new Event('storage'));
+  return userId ? updated.filter((b) => !b.userId || b.userId === userId) : updated;
 }
 
 // Builds shared to the Community page - a separate concept from SavedBuild

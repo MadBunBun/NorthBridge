@@ -4,9 +4,13 @@ import { MAX_AVATAR_BYTES, type useAuthViewModel } from '../viewmodels/useAuthVi
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import { useBuildsViewModel } from '../viewmodels/useBuildsViewModel';
-import { MOCK_PRODUCTS } from '../models/ProductModel';
-import type { CommunityBuild } from '../models/BuildModel';
+import type { Product } from '../models/ProductModel';
+import { fetchCatalog } from '../shared/catalog';
+import type { CommunityBuild, CommunityBuildPart, SavedBuild } from '../models/BuildModel';
 import { fetchCommunityBuilds, getCachedCommunityBuilds } from '../models/BuildModel';
+import { cleanPartName } from './BuilderView';
+import { UploadBuildCompletionModal } from './components/UploadBuildCompletionModal';
+import { SavedBuildDetailsModal } from './components/SavedBuildDetailsModal';
 import { authViewStyles } from './components/AuthShared';
 import bgImage from '../assets/main bg.png';
 
@@ -31,7 +35,25 @@ const formatProductPrice = (value: number): string => `₱${value.toFixed(2)}`;
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, savedItemsVM, builderVM }) => {
   const [activeTab, setActiveTab] = useState<ProfileTab>('my-builds');
-  const buildsVM = useBuildsViewModel();
+  const buildsVM = useBuildsViewModel(authVM.user?.id);
+  const [viewingBuild, setViewingBuild] = useState<SavedBuild | null>(null);
+  const [uploadingBuild, setUploadingBuild] = useState<SavedBuild | null>(null);
+  const [deletingBuild, setDeletingBuild] = useState<SavedBuild | null>(null);
+
+  const partsToUpload: CommunityBuildPart[] = React.useMemo(() => {
+    if (!uploadingBuild) return [];
+    return Object.entries(uploadingBuild.parts)
+      .filter(([_, prod]) => Boolean(prod))
+      .map(([cat, prod]) => ({
+        category: cat,
+        name: cleanPartName(prod!.name, prod!.brand),
+        specs: Object.entries(prod!.specs || {})
+          .slice(0, 2)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(' · '),
+        price: prod!.price,
+      }));
+  }, [uploadingBuild]);
 
   const initialFirstName = (authVM.user?.user_metadata?.first_name as string | undefined) ?? '';
   const initialLastName = (authVM.user?.user_metadata?.last_name as string | undefined) ?? '';
@@ -101,13 +123,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
   };
 
   const [communityBuilds, setCommunityBuilds] = useState<CommunityBuild[]>(() => getCachedCommunityBuilds());
+  const [catalog, setCatalog] = useState<Product[]>([]);
 
   useEffect(() => {
     fetchCommunityBuilds().then(setCommunityBuilds);
+    fetchCatalog().then(({ data }) => {
+      if (data) setCatalog(data);
+    });
   }, []);
 
   const savedCommunityBuilds = communityBuilds.filter((b) => savedItemsVM.savedBuildIds.has(b.id));
-  const savedProducts = MOCK_PRODUCTS.filter((p) => savedItemsVM.savedProductIds.has(p.id));
+  const savedProducts = catalog.filter((p) => savedItemsVM.savedProductIds.has(p.id));
 
   return (
     <div className="profile-view">
@@ -187,19 +213,60 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
                     const partCount = Object.values(build.parts).filter(Boolean).length;
                     return (
                       <div key={build.id} className="my-build-card">
-                        <h3 className="my-build-name">{build.name}</h3>
+                        <div className="my-build-card-head">
+                          <h3 className="my-build-name">{build.name}</h3>
+                          <span className="my-build-price">{formatBuildPrice(build.totalPrice)}</span>
+                        </div>
                         <p className="my-build-meta">
-                          {partCount} part{partCount === 1 ? '' : 's'} · {formatBuildPrice(build.totalPrice)}
-                        </p>
-                        <p className="my-build-date">
-                          Saved {new Date(build.createdAt).toLocaleDateString()}
+                          {partCount} part{partCount === 1 ? '' : 's'} · Saved {new Date(build.createdAt).toLocaleDateString()}
                         </p>
                         <div className="my-build-actions">
-                          <button type="button" className="btn btn-ghost" onClick={() => buildsVM.deleteBuild(build.id)}>
-                            Delete
+                          <button
+                            type="button"
+                            className="btn btn-card-action btn-card-check"
+                            onClick={() => setViewingBuild(build)}
+                            title="Check all components and specs of this build"
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                              <circle cx="12" cy="12" r="3" />
+                            </svg>
+                            <span>Check</span>
                           </button>
-                          <button type="button" className="btn btn-primary" onClick={() => handleLoadIntoBuilder(build)}>
-                            Load into Builder
+                          <button
+                            type="button"
+                            className="btn btn-card-action btn-card-upload"
+                            onClick={() => setUploadingBuild(build)}
+                            title="Upload build to Community showcase"
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                              <circle cx="12" cy="13" r="4" />
+                            </svg>
+                            <span>Upload</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-card-action btn-card-load"
+                            onClick={() => handleLoadIntoBuilder(build)}
+                            title="Load build into Builder workspace"
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M12 20h9" />
+                              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                            </svg>
+                            <span>Builder</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-card-action btn-card-delete"
+                            onClick={() => setDeletingBuild(build)}
+                            title="Delete build from profile"
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <polyline points="3 6 5 6 21 6" />
+                              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                            </svg>
                           </button>
                         </div>
                       </div>
@@ -304,35 +371,129 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
             <div className="tab-panel">
               {savedProducts.length === 0 ? (
                 <p className="empty-state">
-                  No saved products yet. Tap the bookmark on a product in Products to save it here.
+                  No saved parts yet. Tap the bookmark icon on any component in Products or Builder to save it here.
                 </p>
               ) : (
                 <div className="saved-grid">
-                  {savedProducts.map((product) => (
-                    <div key={product.id} className="saved-build-card">
-                      <div className="saved-card-image">
-                        {product.imageUrl ? <img src={product.imageUrl} alt={product.name} /> : null}
+                  {savedProducts.map((product) => {
+                    const primarySpec = Object.entries(product.specs || {})
+                      .slice(0, 2)
+                      .map(([k, v]) => `${k}: ${v}`)
+                      .join(' · ');
+
+                    return (
+                      <div key={product.id} className="saved-build-card">
+                        <div className="saved-card-image">
+                          {product.imageUrl ? <img src={product.imageUrl} alt={product.name} /> : null}
+                        </div>
+                        <span className="saved-build-author">
+                          {product.category} {product.brand ? `· ${product.brand}` : ''}
+                        </span>
+                        <h3 className="saved-card-title">{cleanPartName(product.name, product.brand)}</h3>
+                        {primarySpec && <p className="saved-card-subtitle">{primarySpec}</p>}
+                        <div className="saved-card-footer">
+                          <span className="saved-card-price">{formatProductPrice(product.price)}</span>
+                          <div className="saved-card-actions-row">
+                            <button
+                              type="button"
+                              className="btn btn-card-action btn-card-load"
+                              onClick={() => {
+                                builderVM.selectPart(product.category, product);
+                                navigateTo('builder');
+                              }}
+                              title="Add component to active build in Builder"
+                            >
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                              </svg>
+                              <span>Use</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="unsave-btn"
+                              onClick={() => savedItemsVM.toggleSavedProduct(product.id)}
+                              title="Remove from saved parts"
+                            >
+                              Unsave
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                      <span className="saved-build-author">{product.category}</span>
-                      <h3 className="saved-card-title">{product.name}</h3>
-                      <div className="saved-card-footer">
-                        <span className="saved-card-price">{formatProductPrice(product.price)}</span>
-                        <button
-                          type="button"
-                          className="unsave-btn"
-                          onClick={() => savedItemsVM.toggleSavedProduct(product.id)}
-                        >
-                          Unsave
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
           )}
         </div>
       </div>
+
+      {/* Build Details Modal ("Check Build") */}
+      <SavedBuildDetailsModal
+        isOpen={Boolean(viewingBuild)}
+        onClose={() => setViewingBuild(null)}
+        build={viewingBuild}
+        onLoadIntoBuilder={(b) => handleLoadIntoBuilder(b)}
+        onUploadToCommunity={(b) => setUploadingBuild(b)}
+        onDeleteBuild={(id) => {
+          const target = buildsVM.builds.find((b) => b.id === id);
+          if (target) setDeletingBuild(target);
+        }}
+      />
+
+      {/* Upload Build to Community Modal */}
+      <UploadBuildCompletionModal
+        isOpen={Boolean(uploadingBuild)}
+        onClose={() => setUploadingBuild(null)}
+        parts={partsToUpload}
+        initialTitle={uploadingBuild?.name}
+        totalPrice={uploadingBuild?.totalPrice}
+        authVM={authVM}
+        onPublished={() => {
+          setUploadingBuild(null);
+          navigateTo('builds');
+        }}
+      />
+
+      {/* Delete Confirmation Modal */}
+      {deletingBuild && (
+        <div className="delete-modal-backdrop" onClick={() => setDeletingBuild(null)}>
+          <div className="delete-modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="delete-modal-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 6h18" />
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                <line x1="10" y1="11" x2="10" y2="17" />
+                <line x1="14" y1="11" x2="14" y2="17" />
+              </svg>
+            </div>
+            <h3 className="delete-modal-title">Delete Saved Build?</h3>
+            <p className="delete-modal-text">
+              Are you sure you want to delete <strong>"{deletingBuild.name}"</strong>? This configuration will be permanently removed from your profile.
+            </p>
+            <div className="delete-modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setDeletingBuild(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-confirm"
+                onClick={() => {
+                  buildsVM.deleteBuild(deletingBuild.id);
+                  setDeletingBuild(null);
+                }}
+              >
+                Delete Build
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <style>{authViewStyles}</style>
       <style>{`
@@ -638,40 +799,204 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
         .my-build-card {
           display: flex;
           flex-direction: column;
-          background: linear-gradient(135deg, rgba(18, 0, 183, 0.1), rgba(94, 43, 79, 0.1));
-          border: 1px solid rgba(255, 255, 255, 0.12);
+          background: linear-gradient(135deg, rgba(18, 0, 183, 0.12), rgba(94, 43, 79, 0.12));
+          border: 1px solid rgba(255, 255, 255, 0.14);
           border-radius: 16px;
           padding: 20px;
+          transition: transform 0.15s, border-color 0.15s;
+        }
+
+        .my-build-card:hover {
+          border-color: rgba(255, 255, 255, 0.25);
+          transform: translateY(-2px);
+        }
+
+        .my-build-card-head {
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: 10px;
+          margin-bottom: 4px;
         }
 
         .my-build-name {
-          font-size: 18px;
+          font-size: 17px;
           font-weight: 700;
-          margin: 0 0 6px;
+          margin: 0;
+          color: #ffffff;
+        }
+
+        .my-build-price {
+          font-size: 14px;
+          font-weight: 800;
+          color: #a5b4fc;
+          white-space: nowrap;
         }
 
         .my-build-meta {
-          font-size: 13px;
-          color: rgba(255, 255, 255, 0.6);
-          margin: 0 0 4px;
-        }
-
-        .my-build-date {
           font-size: 12px;
-          color: rgba(255, 255, 255, 0.4);
+          color: rgba(255, 255, 255, 0.55);
           margin: 0 0 16px;
         }
 
         .my-build-actions {
           display: flex;
-          gap: 10px;
+          align-items: center;
+          gap: 8px;
           margin-top: auto;
+          flex-wrap: wrap;
         }
 
-        .my-build-actions .btn {
+        .btn-card-action {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          padding: 8px 12px;
+          font-size: 12px;
+          font-weight: 600;
+          border-radius: 8px;
+          cursor: pointer;
+          transition: background 0.15s, border-color 0.15s, color 0.15s;
+          border: 1px solid transparent;
+          font-family: inherit;
+        }
+
+        .btn-card-check {
+          background: rgba(140, 160, 255, 0.12);
+          border-color: rgba(140, 160, 255, 0.25);
+          color: #c7d2fe;
           flex: 1;
+        }
+
+        .btn-card-check:hover {
+          background: rgba(140, 160, 255, 0.22);
+          border-color: rgba(140, 160, 255, 0.45);
+          color: #ffffff;
+        }
+
+        .btn-card-upload {
+          background: rgba(168, 85, 247, 0.12);
+          border-color: rgba(168, 85, 247, 0.25);
+          color: #e9d5ff;
+          flex: 1;
+        }
+
+        .btn-card-upload:hover {
+          background: rgba(168, 85, 247, 0.22);
+          border-color: rgba(168, 85, 247, 0.45);
+          color: #ffffff;
+        }
+
+        .btn-card-load {
+          background: rgba(255, 255, 255, 0.06);
+          border-color: rgba(255, 255, 255, 0.15);
+          color: rgba(255, 255, 255, 0.85);
+        }
+
+        .btn-card-load:hover {
+          background: rgba(255, 255, 255, 0.14);
+          color: #ffffff;
+        }
+
+        .btn-card-delete {
+          background: transparent;
+          border-color: rgba(239, 68, 68, 0.25);
+          color: #f87171;
+          padding: 8px 10px;
+        }
+
+        .btn-card-delete:hover {
+          background: rgba(239, 68, 68, 0.15);
+          border-color: rgba(239, 68, 68, 0.45);
+        }
+
+        /* Delete Confirmation Modal */
+        .delete-modal-backdrop {
+          position: fixed;
+          inset: 0;
+          background: rgba(4, 4, 10, 0.88);
+          backdrop-filter: blur(8px);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+          z-index: 10001;
+          animation: deleteModalFade 0.2s ease;
+        }
+
+        @keyframes deleteModalFade {
+          from { opacity: 0; transform: scale(0.97); }
+          to { opacity: 1; transform: scale(1); }
+        }
+
+        .delete-modal-card {
+          width: 100%;
+          max-width: 420px;
+          background: #0d091b;
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          border-radius: 18px;
+          padding: 24px;
+          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          text-align: center;
+          color: #ffffff;
+          box-sizing: border-box;
+        }
+
+        .delete-modal-icon {
+          width: 48px;
+          height: 48px;
+          border-radius: 50%;
+          background: rgba(239, 68, 68, 0.12);
+          border: 1px solid rgba(239, 68, 68, 0.25);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin-bottom: 12px;
+        }
+
+        .delete-modal-title {
+          font-size: 18px;
+          font-weight: 800;
+          margin: 0 0 8px;
+          color: #ffffff;
+        }
+
+        .delete-modal-text {
+          font-size: 13px;
+          color: rgba(255, 255, 255, 0.65);
+          line-height: 1.5;
+          margin: 0 0 20px;
+        }
+
+        .delete-modal-actions {
+          display: flex;
+          gap: 10px;
+          width: 100%;
+        }
+
+        .delete-modal-actions .btn {
+          flex: 1;
+        }
+
+        .btn-danger-confirm {
+          background: #ef4444;
+          border: none;
+          color: #ffffff;
+          border-radius: 999px;
           padding: 10px 16px;
           font-size: 13px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: background 0.15s;
+          font-family: inherit;
+        }
+
+        .btn-danger-confirm:hover {
+          background: #dc2626;
         }
 
         .saved-build-card {
@@ -729,6 +1054,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
         .saved-card-price {
           font-size: 16px;
           font-weight: 700;
+        }
+
+        .saved-card-actions-row {
+          display: flex;
+          align-items: center;
+          gap: 6px;
         }
 
         .unsave-btn {

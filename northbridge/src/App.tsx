@@ -95,6 +95,7 @@ function App() {
             builderVM={builderVM}
             authVM={authVM}
             navigateTo={navigationVM.navigateTo}
+            savedItemsVM={savedItemsVM}
           />
         );
       case 'products':

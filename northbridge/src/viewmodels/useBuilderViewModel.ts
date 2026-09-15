@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import type { Category, Product } from '../models/ProductModel';
 import { PART_CATEGORIES } from '../models/ProductModel';
 import type { SavedBuild } from '../models/BuildModel';
+import { saveUserPrivateBuild } from '../models/BuildModel';
 import { supabase } from '../lib/supabaseClient';
 import { estimatePerformanceScore } from '../shared/performanceScore';
 import { applicableConstraints, buildPortsByPart, checkConstraint, type PortRow } from '../shared/compatibility';
@@ -150,22 +151,23 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     return result.assignment?.[category] ?? null;
   };
 
-  const saveBuild = () => {
-    const allBuildsRaw = localStorage.getItem('northbridge_saved_builds');
-    const allBuilds: SavedBuild[] = allBuildsRaw ? JSON.parse(allBuildsRaw) : [];
-
+  const saveBuild = async (customName?: string, userId?: string, shouldClear = false) => {
     const newBuild: SavedBuild = {
       id: Math.random().toString(36).substring(2, 9),
-      name: buildName.trim() || 'Unnamed Build',
+      name: (customName || buildName).trim() || 'Unnamed Build',
       parts: { ...selectedParts },
       totalPrice,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      userId: userId || undefined,
     };
 
-    allBuilds.push(newBuild);
-    localStorage.setItem('northbridge_saved_builds', JSON.stringify(allBuilds));
-    clearBuild();
+    await saveUserPrivateBuild(newBuild, userId);
+
+    if (shouldClear) {
+      clearBuild();
+    }
     if (onBuildSaved) onBuildSaved();
+    return newBuild;
   };
 
   return {
