@@ -25,6 +25,7 @@ const CATEGORIES: Category[] = [...PART_CATEGORIES];
 // mock data's "spec" string) - synthesize one from the first couple of real
 // spec entries, e.g. "Cores: 6 · Socket: AM5". Only feeds this card's
 // subtitle text, doesn't affect any compatibility logic.
+// comment ng malupet
 function specLineFrom(specs: Record<string, string>): string {
   return Object.entries(specs).slice(0, 2).map(([label, value]) => `${label}: ${value}`).join(' · ');
 }
