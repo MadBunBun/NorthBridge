@@ -5,7 +5,7 @@ import { useAuthViewModel } from './viewmodels/useAuthViewModel';
 import { useSavedItemsViewModel } from './viewmodels/useSavedItemsViewModel';
 import type { BuildReceiptData } from './models/BuildModel';
 import { decodeReceiptData } from './models/BuildModel';
-import { BuildCompletionModal } from './views/components/BuildCompletionModal';
+import { ReceiptCompletionModal } from './views/components/ReceiptCompletionModal';
 import { Topbar } from './views/components/Topbar';
 import { Footer } from './views/components/Footer';
 import { HomeView } from './views/HomeView';
@@ -191,9 +191,8 @@ function App() {
 
       {/* Scanned QR Receipt Modal for mobile phone scans or shared direct links */}
       {scannedReceipt && (
-        <BuildCompletionModal
+        <ReceiptCompletionModal
           isOpen={Boolean(scannedReceipt)}
-          initialTab="receipt"
           onClose={() => {
             setScannedReceipt(null);
             const url = new URL(window.location.href);
