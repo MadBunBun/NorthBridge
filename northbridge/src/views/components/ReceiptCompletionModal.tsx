@@ -3,7 +3,6 @@ import QRCode from 'qrcode';
 import type { BuildReceiptData, ReceiptItem } from '../../models/BuildModel';
 import { encodeReceiptData } from '../../models/BuildModel';
 import type { Category, Product } from '../../models/ProductModel';
-import type { PageId } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { cleanPartName } from '../BuilderView';
 
@@ -21,7 +20,6 @@ interface ReceiptCompletionModalProps {
   totalPrice?: number;
   useCase?: string;
   authVM?: ReturnType<typeof useAuthViewModel>;
-  navigateTo?: (page: PageId) => void;
 }
 
 export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
@@ -32,7 +30,6 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
   totalPrice,
   useCase = 'Gaming',
   authVM,
-  navigateTo,
 }) => {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
