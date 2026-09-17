@@ -12,6 +12,7 @@ import { cleanPartName } from './BuilderView';
 import { UploadBuildCompletionModal } from './components/UploadBuildCompletionModal';
 import { SavedBuildDetailsModal } from './components/SavedBuildDetailsModal';
 import { authViewStyles } from './components/AuthShared';
+import { resolveStorageUrl } from '../lib/storageService';
 import bgImage from '../assets/main bg.png';
 
 interface ProfileViewProps {
@@ -67,7 +68,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
   const [sendingResetCode, setSendingResetCode] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
 
-  const avatarUrl = (authVM.user?.user_metadata?.avatar_url as string | undefined) ?? null;
+  const avatarUrl = resolveStorageUrl(authVM.user?.user_metadata?.avatar_url as string | undefined) ?? null;
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);

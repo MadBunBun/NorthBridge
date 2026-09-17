@@ -2,6 +2,7 @@ import React from 'react';
 import type { PageId } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import logo from '../../assets/logo.svg';
+import { resolveStorageUrl } from '../../lib/storageService';
 
 interface AdminSidebarProps {
   currentPage: PageId;
@@ -23,7 +24,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({ currentPage, navigat
     'Admin';
   const email = authVM.user?.email ?? '';
   const initial = name.charAt(0).toUpperCase();
-  const avatarUrl = authVM.user?.user_metadata?.avatar_url as string | undefined;
+  const avatarUrl = resolveStorageUrl(authVM.user?.user_metadata?.avatar_url as string | undefined);
 
   return (
     <aside className="admin-sidebar">

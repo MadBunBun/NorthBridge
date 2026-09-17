@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Session, User, AuthError } from '@supabase/supabase-js';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabaseClient';
+import { uploadImageToR2, deleteImageFromR2 } from '../lib/storageService';
 import type { AuthFlow } from '../models/AuthModel';
 
 // auth-js builds AuthRetryableFetchError's message from JSON.stringify() of
@@ -198,13 +199,9 @@ export function useAuthViewModel() {
     return true;
   };
 
-  // One object per user at a fixed, extension-less path (`{uid}/avatar`) so a
-  // re-upload overwrites in place via upsert rather than accumulating orphaned
-  // files under the old extension - keeps per-user storage at exactly one
-  // image. The bucket is public, so the returned URL is directly usable as an
-  // <img src>; a cache-busting query param is appended since the path itself
-  // never changes across re-uploads and browsers would otherwise keep
-  // serving the old cached image.
+  // Profile pictures are uploaded to Cloudflare R2 with automatic 1:1 center crop
+  // and WebP downscaling (512x512, ~20-50KB). The previous avatar is cleaned up
+  // from R2 using avatar_key to prevent orphaned files.
   const uploadAvatar = async (file: File) => {
     setAuthError(null);
     if (!user) {
@@ -219,22 +216,43 @@ export function useAuthViewModel() {
       setAuthError('That image is too large. Please choose a file under 15 MB.');
       return false;
     }
-    const path = `${user.id}/avatar`;
-    const { error: uploadError } = await supabase.storage
-      .from('avatars')
-      .upload(path, file, { upsert: true, contentType: file.type });
-    if (uploadError) {
-      setAuthError(uploadError.message);
+
+    try {
+      // 1. Upload to Cloudflare R2 (auto-cropped 1:1 square & 512x512 WebP)
+      const result = await uploadImageToR2(file, 'avatars');
+
+      // 2. Clean up previous avatar from R2 if one existed to prevent orphaned files
+      const previousKey = user.user_metadata?.avatar_key;
+      if (previousKey && previousKey !== result.key) {
+        deleteImageFromR2(previousKey).catch((err) => {
+          console.warn('[useAuthViewModel] Failed to remove previous avatar:', err);
+        });
+      }
+
+      // 3. Save new public URL and R2 key to user metadata
+      const avatarUrl = `${result.publicUrl}?t=${Date.now()}`;
+      const { data: updateData, error } = await supabase.auth.updateUser({
+        data: {
+          avatar_url: avatarUrl,
+          avatar_key: result.key,
+        },
+      });
+
+      if (error) {
+        setAuthError(getAuthErrorMessage(error));
+        return false;
+      }
+
+      if (updateData?.user) {
+        setUser(updateData.user);
+      }
+
+      return true;
+    } catch (err: any) {
+      console.error('[useAuthViewModel] Avatar upload error:', err);
+      setAuthError(err?.message || 'Failed to upload profile picture. Please try again.');
       return false;
     }
-    const { data } = supabase.storage.from('avatars').getPublicUrl(path);
-    const avatarUrl = `${data.publicUrl}?t=${Date.now()}`;
-    const { error } = await supabase.auth.updateUser({ data: { avatar_url: avatarUrl } });
-    if (error) {
-      setAuthError(getAuthErrorMessage(error));
-      return false;
-    }
-    return true;
   };
 
   const signOut = async () => {

@@ -224,11 +224,13 @@ export async function deleteImageFromR2(key: string): Promise<boolean> {
  */
 export function resolveStorageUrl(url: string | null | undefined): string | undefined {
   if (!url) return undefined;
-  // Match https://pub-<hash>.r2.dev/<key>
-  const r2Match = url.match(/^https:\/\/[^/]+\.r2\.dev\/(.+)$/);
+  // Match https://pub-<hash>.r2.dev/<key> optionally followed by query parameters (?t=...)
+  const r2Match = url.match(/^https:\/\/[^/]+\.r2\.dev\/([^?]+)(?:\?(.*))?$/);
   if (r2Match) {
+    const key = r2Match[1];
+    const qs = r2Match[2] ? `&${r2Match[2]}` : '';
     const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://dzbsjnusmjxvzevnpqwg.supabase.co';
-    return `${supabaseUrl}/functions/v1/r2-upload?key=${encodeURIComponent(r2Match[1])}`;
+    return `${supabaseUrl}/functions/v1/r2-upload?key=${encodeURIComponent(key)}${qs}`;
   }
   return url;
 }

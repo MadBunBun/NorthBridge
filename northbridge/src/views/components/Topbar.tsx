@@ -2,6 +2,7 @@ import React from 'react';
 import type { PageId, NavigationItem } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import logo from '../../assets/logo.svg';
+import { resolveStorageUrl } from '../../lib/storageService';
 interface TopbarProps {
   currentPage: PageId;
   navigateTo: (page: PageId) => void;
@@ -21,7 +22,7 @@ export const Topbar: React.FC<TopbarProps> = ({
     'Account';
   const lastName = (authVM.user?.user_metadata?.last_name as string | undefined) ?? '';
   const initials = `${firstName[0] ?? ''}${lastName[0] ?? ''}`.toUpperCase() || '?';
-  const avatarUrl = authVM.user?.user_metadata?.avatar_url as string | undefined;
+  const avatarUrl = resolveStorageUrl(authVM.user?.user_metadata?.avatar_url as string | undefined);
 
   return (
     <>
