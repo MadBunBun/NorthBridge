@@ -9,6 +9,7 @@ import { estimatePerformanceScore } from '../shared/performanceScore';
 import { explainComponentChoice, explainAlternativeTradeoff, explainFullBuild, type BuilderExplanationResponse } from '../lib/geminiService';
 import {
   getBuilderFilterConfig,
+  fetchBuilderFilterConfigFromSupabase,
   subscribeToBuilderFilterConfig,
   matchesProductWithFilterConfig,
   evaluateUseCaseEquation,
@@ -85,6 +86,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
   const [brandFilter, setBrandFilter] = useState('');
 
   useEffect(() => {
+    fetchBuilderFilterConfigFromSupabase().catch(() => {});
     return subscribeToBuilderFilterConfig((newConfig) => {
       setFilterConfig(newConfig);
     });
@@ -506,12 +508,16 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
 
     setFullBuildAiLoading(true);
     try {
+      const activeUseCaseConfig = filterConfig.useCases.find(
+        (u) => u.name.toLowerCase() === useCase.toLowerCase()
+      );
       const response = await explainFullBuild({
         useCase,
         budget,
         tier: overBudget ? 'Over-budget' : undefined,
         components: activeComponents,
         issues: compatibilityIssues.length > 0 ? compatibilityIssues : undefined,
+        useCaseConfig: activeUseCaseConfig,
       });
       setFullBuildAi(response);
       if (response.componentExplanations) {

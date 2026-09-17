@@ -1,5 +1,6 @@
 import type { Product } from '../models/ProductModel';
 import type { Assignment } from './constraintSolver';
+import { supabase } from '../lib/supabaseClient';
 
 export interface UseCaseConfig {
   id: string;
@@ -201,8 +202,74 @@ export function saveBuilderFilterConfig(config: BuilderSidebarConfig): void {
   }
 }
 
+/**
+ * Loads builder filter configuration from Supabase 'nb_builder_settings' table,
+ * falling back gracefully to local storage if offline or table not yet created.
+ */
+export async function fetchBuilderFilterConfigFromSupabase(): Promise<BuilderSidebarConfig> {
+  try {
+    const { data, error } = await supabase
+      .from('nb_builder_settings')
+      .select('config')
+      .eq('id', 'default')
+      .maybeSingle();
+
+    if (!error && data?.config) {
+      const remote = data.config as Partial<BuilderSidebarConfig>;
+      const merged: BuilderSidebarConfig = {
+        budgetConfig: { ...DEFAULT_BUDGET_CONFIG, ...(remote.budgetConfig || {}) },
+        useCases: Array.isArray(remote.useCases) && remote.useCases.length > 0
+          ? remote.useCases
+          : DEFAULT_USE_CASES,
+        brandNames: Array.isArray(remote.brandNames) && remote.brandNames.length > 0
+          ? remote.brandNames
+          : DEFAULT_BRAND_NAMES,
+      };
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        window.dispatchEvent(new CustomEvent(CONFIG_UPDATE_EVENT, { detail: merged }));
+      }
+      return merged;
+    }
+  } catch (err) {
+    console.warn('[builderFilterConfig] Supabase load fallback:', err);
+  }
+  return getBuilderFilterConfig();
+}
+
+/**
+ * Saves builder filter configuration to both local storage and Supabase 'nb_builder_settings'.
+ */
+export async function saveBuilderFilterConfigToSupabase(
+  config: BuilderSidebarConfig
+): Promise<{ success: boolean; error?: string }> {
+  // Always commit locally first for instant reactive responsiveness
+  saveBuilderFilterConfig(config);
+
+  try {
+    const { error } = await supabase
+      .from('nb_builder_settings')
+      .upsert({
+        id: 'default',
+        config,
+        updated_at: new Date().toISOString(),
+      });
+
+    if (error) {
+      console.warn('[builderFilterConfig] Supabase upsert notice:', error.message);
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('[builderFilterConfig] Supabase upsert error:', msg);
+    return { success: false, error: msg };
+  }
+}
+
 export function resetBuilderFilterConfig(): BuilderSidebarConfig {
   saveBuilderFilterConfig(DEFAULT_BUILDER_SIDEBAR_CONFIG);
+  saveBuilderFilterConfigToSupabase(DEFAULT_BUILDER_SIDEBAR_CONFIG).catch(() => {});
   return DEFAULT_BUILDER_SIDEBAR_CONFIG;
 }
 

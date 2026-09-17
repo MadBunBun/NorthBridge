@@ -40,13 +40,20 @@ function setCache(key: string, value: string): void {
 // Typed Payload & Response Interfaces for the 4 Core Modules
 // ---------------------------------------------------------------------------
 
-// 1. Builder Module
 export interface BuilderExplanationParams {
   useCase: string;
   budget: number;
   tier?: string;
   components: Record<string, Product | null | undefined>;
   issues?: string[];
+  useCaseConfig?: {
+    name?: string;
+    gpuWeight?: number;
+    cpuWeight?: number;
+    balanceFactor?: number;
+    budgetBonusWeight?: number;
+    equation?: string;
+  };
 }
 
 export interface BuilderExplanationResponse {
@@ -259,7 +266,7 @@ function seedChoiceCaches(
 }
 
 export async function explainFullBuild(params: BuilderExplanationParams): Promise<BuilderExplanationResponse> {
-  const { useCase, budget, tier, components, issues } = params;
+  const { useCase, budget, tier, components, issues, useCaseConfig } = params;
   const partIds = Object.entries(components)
     .filter(([_, p]) => Boolean(p))
     .map(([cat, p]) => `${cat}:${p!.id}`)
@@ -285,10 +292,14 @@ export async function explainFullBuild(params: BuilderExplanationParams): Promis
     .map(([cat, part]) => `- ${cat}: ${part!.name} (₱${Number(part!.price || 0).toLocaleString('en-PH')}) | Specs: ${JSON.stringify(part!.specs || {})}`)
     .join('\n');
 
+  const weightsClause = useCaseConfig
+    ? `\n- Optimizer Parameters: GPU Weight: ${Math.round((useCaseConfig.gpuWeight ?? 0.5) * 100)}%, CPU Weight: ${Math.round((useCaseConfig.cpuWeight ?? 0.5) * 100)}%, Balance Factor: ${Math.round((useCaseConfig.balanceFactor ?? 0.2) * 100)}%, Objective Equation: ${useCaseConfig.equation || 'N/A'}`
+    : '';
+
   const promptText = `TASK: Provide a structured JSON review of this complete PC build for Gilmore IT in the Philippines.
 
 CONTEXT:
-- Workload / Target Use: ${useCase}
+- Workload / Target Use: ${useCase}${weightsClause}
 - Total Budget Ceiling: ₱${Number(budget || 0).toLocaleString('en-PH')} (${tier || 'Custom'} tier)
 - Active Components:
 ${partsFormatted}
@@ -717,3 +728,155 @@ Explain in 2 clear sentences why this replacement fixes the compatibility confli
   setCache(cacheKey, fallback);
   return fallback;
 }
+
+// ---------------------------------------------------------------------------
+// 5. Admin Filter Editor: AI Weight Optimization & Equation Verification
+// ---------------------------------------------------------------------------
+
+export interface UseCaseAiRecommendation {
+  gpuWeight: number;
+  cpuWeight: number;
+  balanceFactor: number;
+  budgetBonusWeight: number;
+  equation: string;
+  rationale: string;
+}
+
+export interface EquationSanityReview {
+  isBalanced: boolean;
+  scoreSummary: string;
+  warnings: string[];
+  suggestions: string[];
+}
+
+export async function optimizeUseCaseWeightsWithGemini(
+  useCaseName: string,
+  description?: string
+): Promise<UseCaseAiRecommendation> {
+  const promptText = `TASK: Recommend optimal PC Builder objective function weights for the following workload:
+Workload Name: "${useCaseName}"
+Workload Description: "${description || 'General PC computing'}"
+
+Analyze computational demands across:
+1. gpuWeight (0.0 to 1.0): graphics compute & VRAM priority
+2. cpuWeight (0.0 to 1.0): processor core & single-thread priority
+3. balanceFactor (0.0 to 1.0): geometric mean bottleneck protection factor
+4. budgetBonusWeight (0.0 to 1.0): cost savings incentive (higher for budget/office profiles)
+
+Respond strictly with valid JSON conforming to this schema:
+{
+  "gpuWeight": 0.65,
+  "cpuWeight": 0.35,
+  "balanceFactor": 0.25,
+  "budgetBonusWeight": 0.0,
+  "equation": "(gpu * 0.65 + cpu * 0.35) * min(1, sqrt(cpu * gpu) / 40)",
+  "rationale": "2 concise sentences explaining why these specific weights match this workload."
+}`;
+
+  try {
+    const directResult = await callDirectGeminiJson<UseCaseAiRecommendation>(promptText, 600);
+    if (directResult && typeof directResult.gpuWeight === 'number') {
+      return directResult;
+    }
+  } catch (e) {
+    console.warn('[geminiService] Gemini use case recommendation failed:', e);
+  }
+
+  // Fallback heuristic if API key is not present or offline
+  const lower = (useCaseName + ' ' + (description || '')).toLowerCase();
+  let gpu = 0.5;
+  let cpu = 0.5;
+  let balance = 0.2;
+  let savings = 0.1;
+  let rationale = `Balanced hardware weights calibrated for ${useCaseName}.`;
+
+  if (lower.includes('game') || lower.includes('fps') || lower.includes('esport')) {
+    gpu = 0.70;
+    cpu = 0.30;
+    balance = 0.30;
+    savings = 0.0;
+    rationale = 'High GPU weight for 3D rasterization and framerates, with moderate CPU balance to prevent bottlenecks.';
+  } else if (lower.includes('render') || lower.includes('blender') || lower.includes('3d') || lower.includes('cad')) {
+    gpu = 0.65;
+    cpu = 0.35;
+    balance = 0.25;
+    savings = 0.0;
+    rationale = 'Heavy GPU VRAM and compute priority for rendering pipelines, supported by adequate multi-threading.';
+  } else if (lower.includes('edit') || lower.includes('video') || lower.includes('stream') || lower.includes('music')) {
+    cpu = 0.60;
+    gpu = 0.40;
+    balance = 0.20;
+    savings = 0.0;
+    rationale = 'Higher CPU core allocation for video encoding and multitasking, with dedicated GPU acceleration.';
+  } else if (lower.includes('office') || lower.includes('school') || lower.includes('student') || lower.includes('budget')) {
+    cpu = 0.70;
+    gpu = 0.30;
+    balance = 0.0;
+    savings = 0.8;
+    rationale = 'Focused on responsive CPU processing and everyday productivity while maximizing budget savings.';
+  }
+
+  return {
+    gpuWeight: gpu,
+    cpuWeight: cpu,
+    balanceFactor: balance,
+    budgetBonusWeight: savings,
+    equation: `(gpu * ${gpu.toFixed(2)} + cpu * ${cpu.toFixed(2)}) * min(1, sqrt(cpu * gpu) / 40)${savings > 0 ? ` + savings * ${savings.toFixed(2)}` : ''}`,
+    rationale,
+  };
+}
+
+export async function verifyEquationWithGemini(
+  useCaseName: string,
+  gpuWeight: number,
+  cpuWeight: number,
+  balanceFactor: number,
+  budgetBonusWeight: number,
+  equation: string
+): Promise<EquationSanityReview> {
+  const promptText = `TASK: Review the mathematical sanity and hardware optimization balance of this PC Builder objective function:
+Workload: "${useCaseName}"
+GPU Weight: ${gpuWeight} (${Math.round(gpuWeight * 100)}%)
+CPU Weight: ${cpuWeight} (${Math.round(cpuWeight * 100)}%)
+Geometric Balance Factor: ${balanceFactor} (${Math.round(balanceFactor * 100)}%)
+Budget Savings Bonus: ${budgetBonusWeight} (${Math.round(budgetBonusWeight * 100)}%)
+Equation: "${equation}"
+
+Respond strictly with valid JSON conforming to this schema:
+{
+  "isBalanced": true,
+  "scoreSummary": "1-2 sentences summarizing the profile's characteristics and hardware preference.",
+  "warnings": ["Array of any specific mathematical or hardware bottleneck warnings, or empty array if none"],
+  "suggestions": ["Array of 1-2 actionable tips to optimize the weights, or empty array if optimal"]
+}`;
+
+  try {
+    const directResult = await callDirectGeminiJson<EquationSanityReview>(promptText, 600);
+    if (directResult && typeof directResult.isBalanced === 'boolean') {
+      return directResult;
+    }
+  } catch (e) {
+    console.warn('[geminiService] Gemini equation verification failed:', e);
+  }
+
+  const warnings: string[] = [];
+  const suggestions: string[] = [];
+  const sumWeights = gpuWeight + cpuWeight;
+
+  if (Math.abs(sumWeights - 1.0) > 0.05) {
+    warnings.push(`CPU weight (${Math.round(cpuWeight * 100)}%) + GPU weight (${Math.round(gpuWeight * 100)}%) sums to ${Math.round(sumWeights * 100)}% instead of 100%.`);
+    suggestions.push('Click "Auto-Balance CPU + GPU to 100%" to normalize core weights.');
+  }
+  if (gpuWeight > 0.85 && balanceFactor < 0.1) {
+    warnings.push('Extremely high GPU weight with low bottleneck factor may select weak processors for fast graphics cards.');
+    suggestions.push('Consider raising Bottleneck Protection to at least 20%.');
+  }
+
+  return {
+    isBalanced: warnings.length === 0,
+    scoreSummary: `Mathematical profile configured for ${useCaseName}: prioritizing ${Math.round(gpuWeight * 100)}% GPU, ${Math.round(cpuWeight * 100)}% CPU, and ${Math.round(budgetBonusWeight * 100)}% budget retention.`,
+    warnings,
+    suggestions,
+  };
+}
+
