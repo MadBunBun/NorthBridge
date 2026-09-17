@@ -14,14 +14,8 @@ import { UploadBuildCompletionModal } from './components/UploadBuildCompletionMo
 import { SavedBuildDetailsModal } from './components/SavedBuildDetailsModal';
 import { authViewStyles } from './components/AuthShared';
 import { resolveStorageUrl } from '../lib/storageService';
+import { CommunityAvatar } from './components/CommunityAvatar';
 import bgImage from '../assets/main bg.png';
-
-const AVATAR_COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#14b8a6'];
-const avatarColor = (name: string) => {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
-};
 
 interface ProfileViewProps {
   authVM: ReturnType<typeof useAuthViewModel>;
@@ -407,13 +401,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
                         {build.imageUrl ? <img src={build.imageUrl} alt={build.title} /> : null}
                       </div>
                       <div className="saved-build-author-row">
-                        {build.authorAvatarUrl ? (
-                          <img src={build.authorAvatarUrl} alt={build.author} className="saved-author-avatar-img" />
-                        ) : (
-                          <span className="saved-author-avatar-initial" style={{ background: avatarColor(build.author) }}>
-                            {build.author.charAt(0).toUpperCase()}
-                          </span>
-                        )}
+                        <CommunityAvatar author={build.author} avatarUrl={build.authorAvatarUrl} size={20} />
                         <span className="saved-build-author">{build.author}</span>
                       </div>
                       <h3 className="saved-card-title">{build.title}</h3>
@@ -612,13 +600,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
           <div className="modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
             <div className="modal-head">
               <div className="modal-head-author">
-                {selectedCommunityBuild.authorAvatarUrl ? (
-                  <img src={selectedCommunityBuild.authorAvatarUrl} alt={selectedCommunityBuild.author} className="avatar avatar-img" />
-                ) : (
-                  <span className="avatar avatar-initials" style={{ background: avatarColor(selectedCommunityBuild.author) }}>
-                    {selectedCommunityBuild.author.charAt(0).toUpperCase()}
-                  </span>
-                )}
+                <CommunityAvatar author={selectedCommunityBuild.author} avatarUrl={selectedCommunityBuild.authorAvatarUrl} size={28} />
                 <span className="modal-eyebrow">{selectedCommunityBuild.author}</span>
               </div>
               <button type="button" className="modal-close" onClick={() => setSelectedCommunityBuild(null)} aria-label="Close">

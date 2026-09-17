@@ -245,6 +245,11 @@ export function useAuthViewModel() {
 
       if (updateData?.user) {
         setUser(updateData.user);
+        // Cascade updated avatar to user's community builds so all published builds show the new photo
+        void supabase
+          .from('nb_community_builds')
+          .update({ author_avatar_url: avatarUrl })
+          .eq('user_id', updateData.user.id);
       }
 
       return true;

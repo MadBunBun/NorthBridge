@@ -6,17 +6,11 @@ import type { Category, Product } from '../models/ProductModel';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
+import { CommunityAvatar } from './components/CommunityAvatar';
 import bgImage from '../assets/main bg.png';
 import heartIcon from '../assets/heart.svg';
 
 const formatPrice = (p: number) => `₱${p.toLocaleString('en-PH')}`;
-
-const AVATAR_COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#14b8a6'];
-const avatarColor = (name: string) => {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
-};
 
 interface BuildsViewProps {
   navigateTo: (page: PageId) => void;
@@ -150,13 +144,7 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
             </div>
 
             <div className="build-author-row">
-              {build.authorAvatarUrl ? (
-                <img src={build.authorAvatarUrl} alt={build.author} className="avatar avatar-img" />
-              ) : (
-                <span className="avatar avatar-initials" style={{ background: avatarColor(build.author) }}>
-                  {build.author.charAt(0).toUpperCase()}
-                </span>
-              )}
+              <CommunityAvatar author={build.author} avatarUrl={build.authorAvatarUrl} size={24} />
               <span className="author-name">{build.author}</span>
             </div>
 
@@ -194,13 +182,7 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div className="modal-head-author">
-                {selectedBuild.authorAvatarUrl ? (
-                  <img src={selectedBuild.authorAvatarUrl} alt={selectedBuild.author} className="avatar avatar-img" />
-                ) : (
-                  <span className="avatar avatar-initials" style={{ background: avatarColor(selectedBuild.author) }}>
-                    {selectedBuild.author.charAt(0).toUpperCase()}
-                  </span>
-                )}
+                <CommunityAvatar author={selectedBuild.author} avatarUrl={selectedBuild.authorAvatarUrl} size={28} />
                 <span className="modal-eyebrow">{selectedBuild.author}</span>
               </div>
               <button type="button" className="modal-close" onClick={closeModal} aria-label="Close">
