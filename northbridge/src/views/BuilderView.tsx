@@ -7,6 +7,13 @@ import { backtrackSearch, fetchPortsForDomains, pairCompatible, pruneDomains, so
 import type { PortsByPart } from '../shared/compatibility';
 import { estimatePerformanceScore } from '../shared/performanceScore';
 import { explainComponentChoice, explainAlternativeTradeoff, explainFullBuild, type BuilderExplanationResponse } from '../lib/geminiService';
+import {
+  getBuilderFilterConfig,
+  subscribeToBuilderFilterConfig,
+  matchesProductWithFilterConfig,
+  evaluateUseCaseEquation,
+  type BuilderSidebarConfig,
+} from '../shared/builderFilterConfig';
 import bgImage from '../assets/main bg.png';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { PageId } from '../models/NavigationModel';
@@ -33,8 +40,6 @@ function specLineFrom(specs: Record<string, string>): string {
   return Object.entries(specs).slice(0, 2).map(([label, value]) => `${label}: ${value}`).join(' · ');
 }
 
-const USE_CASES = ['Gaming', 'Office', 'Personal', 'Editing'] as const;
-
 interface SlotState {
   chosen: Product | null;
   alternatives: Product[];
@@ -51,7 +56,7 @@ export function cleanPartName(name: string, brand?: string): string {
   if (!name) return '';
   let cleaned = name.trim();
   // Strip category prefixes like "(CPU) " or "[CPU] "
-  cleaned = cleaned.replace(/^[\(\[][A-Za-z0-9_ -]+[\)\]]\s*/i, '');
+  cleaned = cleaned.replace(/^[([][A-Za-z0-9_ -]+[)\]]\s*/i, '');
   if (brand && brand.trim()) {
     const b = brand.trim();
     const doubleBrand = new RegExp(`^(${b}\\s+)+`, 'i');
@@ -64,33 +69,7 @@ export function cleanPartName(name: string, brand?: string): string {
 }
 
 export function matchesBrandOrName(p: Product, filterTerm: string): boolean {
-  if (!filterTerm || !filterTerm.trim()) return true;
-  const term = filterTerm.trim().toLowerCase();
-  const brand = (p.brand ?? '').toLowerCase();
-  const name = (p.name ?? '').toLowerCase();
-
-  if (brand.includes(term) || name.includes(term)) return true;
-
-  // Semantic hardware aliases
-  if (term === 'nvidia' || term === 'geforce' || term === 'rtx' || term === 'gtx') {
-    return (
-      p.category === 'GPU' &&
-      (name.includes('rtx') || name.includes('gtx') || name.includes('geforce') || brand.includes('nvidia'))
-    );
-  }
-  if (term === 'amd' || term === 'radeon' || term === 'ryzen') {
-    return (
-      (p.category === 'CPU' || p.category === 'GPU') &&
-      (name.includes('ryzen') || name.includes('radeon') || name.includes('amd') || brand.includes('amd'))
-    );
-  }
-  if (term === 'intel' || term === 'core') {
-    return (
-      p.category === 'CPU' &&
-      (name.includes('intel') || name.includes('core i') || brand.includes('intel'))
-    );
-  }
-  return false;
+  return matchesProductWithFilterConfig(p, filterTerm);
 }
 
 const productLabel = (p: Product) => cleanPartName(p.name, p.brand);
@@ -99,10 +78,17 @@ const textFromSlots = (s: Record<Category, SlotState>): Record<Category, string>
   Object.fromEntries(CATEGORIES.map((c) => [c, s[c].chosen ? productLabel(s[c].chosen as Product) : ''])) as Record<Category, string>;
 
 export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, navigateTo, savedItemsVM }) => {
-  const [budget, setBudget] = useState(50000);
-  const [useCase, setUseCase] = useState<(typeof USE_CASES)[number]>('Gaming');
+  const [filterConfig, setFilterConfig] = useState<BuilderSidebarConfig>(() => getBuilderFilterConfig());
+  const [budget, setBudget] = useState(filterConfig.budgetConfig.defaultBudget);
+  const [useCase, setUseCase] = useState<string>(() => filterConfig.useCases[0]?.name || 'Gaming');
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const [brandFilter, setBrandFilter] = useState('');
+
+  useEffect(() => {
+    return subscribeToBuilderFilterConfig((newConfig) => {
+      setFilterConfig(newConfig);
+    });
+  }, []);
   const [slots, setSlots] = useState<Record<Category, SlotState>>(emptySlots());
   const [isCompletionModalOpen, setIsCompletionModalOpen] = useState(false);
   const [completionModalTab, setCompletionModalTab] = useState<'receipt' | 'upload'>('receipt');
@@ -250,26 +236,17 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
       })
     );
 
+    const selectedUseCase = filterConfig.useCases.find(
+      (u) => u.name.toLowerCase() === useCase.toLowerCase()
+    ) || filterConfig.useCases[0];
+
     const objective = (assignment: Assignment) => {
+      if (selectedUseCase) {
+        return evaluateUseCaseEquation(selectedUseCase, assignment, budget);
+      }
       const cpuScore = assignment.CPU?.benchmarkScore ?? 25;
       const gpuScore = assignment.GPU?.benchmarkScore ?? 20;
-      const totalPrice = Object.values(assignment).reduce((sum, p) => sum + (p ? p.price : 0), 0);
-      const budgetSavingsBonus = budget > 0 ? Math.max(0, ((budget - totalPrice) / budget) * 25) : 0;
-
-      switch (useCase) {
-        case 'Gaming':
-          // GPU prioritized with geometric mean balance
-          return (gpuScore * 0.65 + cpuScore * 0.35) * Math.min(1, Math.sqrt(cpuScore * gpuScore) / 40);
-        case 'Editing':
-          // Heavy multi-core CPU compute combined with GPU acceleration
-          return cpuScore * 0.60 + gpuScore * 0.40;
-        case 'Office':
-        case 'Personal':
-          // Snappy CPU everyday performance + efficiency / budget-saving bonus
-          return cpuScore * 0.70 + budgetSavingsBonus;
-        default:
-          return estimatePerformanceScore(cpuScore, gpuScore);
-      }
+      return estimatePerformanceScore(cpuScore, gpuScore);
     };
 
     let result;
@@ -639,31 +616,64 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
             <div className="budget-value">₱{budget.toLocaleString('en-PH')}</div>
             <input
               type="range"
-              min={10000}
-              max={150000}
-              step={1000}
+              min={filterConfig.budgetConfig.min}
+              max={filterConfig.budgetConfig.max}
+              step={filterConfig.budgetConfig.step}
               value={budget}
               onChange={(e) => setBudget(Number(e.target.value))}
             />
             <div className="budget-range">
-              <span>₱10,000</span>
-              <span>₱150,000</span>
+              <span>₱{filterConfig.budgetConfig.min.toLocaleString('en-PH')}</span>
+              <span>₱{filterConfig.budgetConfig.max.toLocaleString('en-PH')}</span>
             </div>
 
             <span className="field-label">Use case</span>
             <div className="usecase-grid">
-              {USE_CASES.map((uc) => (
+              {filterConfig.useCases.map((uc) => (
                 <button
-                  key={uc}
-                  className={`usecase-btn ${useCase === uc ? 'active' : ''}`}
-                  onClick={() => setUseCase(uc)}
+                  key={uc.id}
+                  type="button"
+                  className={`usecase-btn ${useCase.toLowerCase() === uc.name.toLowerCase() ? 'active' : ''}`}
+                  onClick={() => setUseCase(uc.name)}
+                  title={uc.description}
                 >
-                  {uc}
+                  {uc.name}
                 </button>
               ))}
             </div>
 
             <span className="field-label">Filters</span>
+
+            {filterConfig.brandNames.length > 0 && (
+              <div className="builder-chips-wrap">
+                {filterConfig.brandNames
+                  .filter((b) => b.enabled)
+                  .map((b) => {
+                    const isSelected = brandFilter.toLowerCase() === b.value.toLowerCase();
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        className={`builder-chip-pill ${isSelected ? 'selected' : ''}`}
+                        style={{
+                          borderColor: isSelected ? b.color : 'rgba(255, 255, 255, 0.15)',
+                          backgroundColor: isSelected ? `${b.color}25` : 'rgba(255, 255, 255, 0.04)',
+                          color: isSelected ? '#FFFFFF' : 'rgba(255, 255, 255, 0.8)',
+                        }}
+                        onClick={() =>
+                          setBrandFilter(
+                            brandFilter.toLowerCase() === b.value.toLowerCase() ? '' : b.value
+                          )
+                        }
+                      >
+                        <span className="chip-dot" style={{ backgroundColor: b.color }} />
+                        {b.name}
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
+
             <input
               className="brand-input"
               placeholder="Specific Brand (Optional)"
@@ -1106,6 +1116,71 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
         .usecase-btn.active {
           background: linear-gradient(135deg, #1200B7, #5E2B4F);
           border-color: transparent;
+        }
+
+        .builder-budget-presets {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          margin-top: 10px;
+        }
+
+        .budget-preset-btn {
+          background: rgba(255, 255, 255, 0.05);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          color: rgba(255, 255, 255, 0.75);
+          padding: 4px 8px;
+          border-radius: 6px;
+          font-size: 11px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.15s ease;
+        }
+
+        .budget-preset-btn:hover {
+          background: rgba(255, 255, 255, 0.12);
+          color: #FFFFFF;
+        }
+
+        .budget-preset-btn.active {
+          background: rgba(37, 99, 235, 0.35);
+          border-color: #3B82F6;
+          color: #FFFFFF;
+        }
+
+        .builder-chips-wrap {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+          margin-bottom: 8px;
+        }
+
+        .builder-chip-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 5px 9px;
+          border-radius: 6px;
+          font-size: 11px;
+          font-weight: 600;
+          border: 1px solid;
+          cursor: pointer;
+          transition: all 0.15s ease;
+        }
+
+        .builder-chip-pill:hover {
+          transform: translateY(-1px);
+        }
+
+        .builder-chip-pill.selected {
+          box-shadow: 0 0 10px rgba(255, 255, 255, 0.15);
+        }
+
+        .chip-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          flex-shrink: 0;
         }
 
         .brand-input {
