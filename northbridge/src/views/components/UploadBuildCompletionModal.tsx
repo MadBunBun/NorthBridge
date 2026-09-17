@@ -141,6 +141,7 @@ export const UploadBuildCompletionModal: React.FC<UploadBuildCompletionModalProp
         price: receipt.totalPrice,
         likes: 0,
         parts: activeParts,
+        authorAvatarUrl: (authVM?.user?.user_metadata?.avatar_url as string | undefined) || undefined,
       };
 
       await saveCommunityBuild(newBuild, authVM?.user?.id);

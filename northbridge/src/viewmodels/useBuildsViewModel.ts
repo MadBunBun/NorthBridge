@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import type { SavedBuild } from '../models/BuildModel';
 import {
   getCachedUserBuilds,
@@ -8,13 +8,20 @@ import {
 
 export function useBuildsViewModel(userId?: string | null) {
   const [builds, setBuilds] = useState<SavedBuild[]>(() => getCachedUserBuilds(userId));
+  const [loading, setLoading] = useState(false);
 
-  const loadBuilds = () => {
+  const loadBuilds = useCallback(async () => {
     setBuilds(getCachedUserBuilds(userId));
     if (userId) {
-      fetchUserSavedBuilds(userId).then((data) => setBuilds(data));
+      setLoading(true);
+      try {
+        const data = await fetchUserSavedBuilds(userId);
+        setBuilds(data);
+      } finally {
+        setLoading(false);
+      }
     }
-  };
+  }, [userId]);
 
   useEffect(() => {
     loadBuilds();
@@ -23,11 +30,16 @@ export function useBuildsViewModel(userId?: string | null) {
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [userId]);
+  }, [loadBuilds, userId]);
 
   const deleteBuild = async (id: string) => {
-    const updated = await deleteUserPrivateBuild(id, userId);
-    setBuilds(updated);
+    setLoading(true);
+    try {
+      const updated = await deleteUserPrivateBuild(id, userId);
+      setBuilds(updated);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const loadIntoBuilder = (build: SavedBuild) => {
@@ -37,8 +49,9 @@ export function useBuildsViewModel(userId?: string | null) {
 
   return {
     builds,
+    loading,
     deleteBuild,
     loadIntoBuilder,
-    refresh: loadBuilds
+    refresh: loadBuilds,
   };
 }

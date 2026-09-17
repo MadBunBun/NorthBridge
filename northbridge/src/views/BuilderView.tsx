@@ -995,9 +995,13 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
         slots={slots}
         totalPrice={totalPrice}
         initialBuildName={builderVM.buildName}
-        onConfirmSave={(savedName) => {
+        onConfirmSave={async (savedName) => {
           builderVM.setBuildName(savedName);
-          builderVM.saveBuild(savedName, authVM?.user?.id);
+          const partsRecord: Record<string, Product | null> = {};
+          for (const cat of CATEGORIES) {
+            partsRecord[cat] = slots[cat].chosen;
+          }
+          await builderVM.saveBuild(savedName, authVM?.user?.id, false, partsRecord);
         }}
         onNavigateToProfile={() => {
           setIsSaveModalOpen(false);

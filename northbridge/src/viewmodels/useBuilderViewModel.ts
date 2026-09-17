@@ -151,12 +151,21 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     return result.assignment?.[category] ?? null;
   };
 
-  const saveBuild = async (customName?: string, userId?: string, shouldClear = false) => {
+  const saveBuild = async (
+    customName?: string,
+    userId?: string,
+    shouldClear = false,
+    partsOverride?: Record<string, Product | null>
+  ) => {
+    const partsToSave = partsOverride || { ...selectedParts };
+    const calculatedPrice =
+      Object.values(partsToSave).reduce((sum, p) => sum + (p ? p.price : 0), 0) || totalPrice;
+
     const newBuild: SavedBuild = {
-      id: Math.random().toString(36).substring(2, 9),
+      id: `build-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       name: (customName || buildName).trim() || 'Unnamed Build',
-      parts: { ...selectedParts },
-      totalPrice,
+      parts: partsToSave,
+      totalPrice: calculatedPrice,
       createdAt: new Date().toISOString(),
       userId: userId || undefined,
     };

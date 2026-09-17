@@ -96,6 +96,7 @@ export const BuildUploadModal: React.FC<BuildUploadModalProps> = ({
         price: totalPrice,
         likes: 0,
         parts: activeParts,
+        authorAvatarUrl: (authVM?.user?.user_metadata?.avatar_url as string | undefined) || undefined,
       };
 
       // 3. Persist to Supabase and cache

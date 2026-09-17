@@ -10,7 +10,7 @@ import { supabase } from '../lib/supabaseClient';
 import { parsePcpartSpecs } from './pcpartSpecs';
 import { resolveStorageUrl } from '../lib/storageService';
 
-interface PcPartRow {
+export interface PcPartRow {
   pcpart_id: string;
   pcpart_name: string;
   pcpart_brand: string | null;
@@ -22,7 +22,7 @@ interface PcPartRow {
   pcpart_benchmark_score: number | null;
 }
 
-const CATALOG_COLUMNS =
+export const CATALOG_COLUMNS =
   'pcpart_id, pcpart_name, pcpart_brand, pcpart_specs, pcpart_price, pcpart_stock, pcpart_category, pcpart_image_url, pcpart_benchmark_score';
 
 export function rowToProduct(row: PcPartRow): Product {

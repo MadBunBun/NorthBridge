@@ -150,7 +150,13 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
             </div>
 
             <div className="build-author-row">
-              <span className="avatar" style={{ background: avatarColor(build.author) }} />
+              {build.authorAvatarUrl ? (
+                <img src={build.authorAvatarUrl} alt={build.author} className="avatar avatar-img" />
+              ) : (
+                <span className="avatar avatar-initials" style={{ background: avatarColor(build.author) }}>
+                  {build.author.charAt(0).toUpperCase()}
+                </span>
+              )}
               <span className="author-name">{build.author}</span>
             </div>
 
@@ -188,7 +194,13 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div className="modal-head-author">
-                <span className="avatar" style={{ background: avatarColor(selectedBuild.author) }} />
+                {selectedBuild.authorAvatarUrl ? (
+                  <img src={selectedBuild.authorAvatarUrl} alt={selectedBuild.author} className="avatar avatar-img" />
+                ) : (
+                  <span className="avatar avatar-initials" style={{ background: avatarColor(selectedBuild.author) }}>
+                    {selectedBuild.author.charAt(0).toUpperCase()}
+                  </span>
+                )}
                 <span className="modal-eyebrow">{selectedBuild.author}</span>
               </div>
               <button type="button" className="modal-close" onClick={closeModal} aria-label="Close">
@@ -398,10 +410,26 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
         }
 
         .avatar {
-          width: 22px;
-          height: 22px;
+          width: 24px;
+          height: 24px;
           border-radius: 50%;
           flex-shrink: 0;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
+        }
+
+        .avatar-img {
+          object-fit: cover;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .avatar-initials {
+          font-size: 11px;
+          font-weight: 700;
+          color: #FFFFFF;
+          user-select: none;
         }
 
         .author-name {

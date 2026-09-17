@@ -5,7 +5,8 @@ import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewMode
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import { useBuildsViewModel } from '../viewmodels/useBuildsViewModel';
 import type { Product } from '../models/ProductModel';
-import { fetchCatalog } from '../shared/catalog';
+import { fetchCatalog, rowToProduct, type PcPartRow, CATALOG_COLUMNS } from '../shared/catalog';
+import { supabase } from '../lib/supabaseClient';
 import type { CommunityBuild, CommunityBuildPart, SavedBuild } from '../models/BuildModel';
 import { fetchCommunityBuilds, getCachedCommunityBuilds } from '../models/BuildModel';
 import { cleanPartName } from './BuilderView';
@@ -14,6 +15,13 @@ import { SavedBuildDetailsModal } from './components/SavedBuildDetailsModal';
 import { authViewStyles } from './components/AuthShared';
 import { resolveStorageUrl } from '../lib/storageService';
 import bgImage from '../assets/main bg.png';
+
+const AVATAR_COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#14b8a6'];
+const avatarColor = (name: string) => {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+};
 
 interface ProfileViewProps {
   authVM: ReturnType<typeof useAuthViewModel>;
@@ -40,6 +48,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
   const [viewingBuild, setViewingBuild] = useState<SavedBuild | null>(null);
   const [uploadingBuild, setUploadingBuild] = useState<SavedBuild | null>(null);
   const [deletingBuild, setDeletingBuild] = useState<SavedBuild | null>(null);
+  const [selectedCommunityBuild, setSelectedCommunityBuild] = useState<CommunityBuild | null>(null);
 
   const partsToUpload: CommunityBuildPart[] = React.useMemo(() => {
     if (!uploadingBuild) return [];
@@ -133,6 +142,51 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
     });
   }, []);
 
+  // Re-fetch tab-specific items when navigating between tabs so the view stays fresh
+  const { refresh: refreshBuilds } = buildsVM;
+  const { refresh: refreshSavedItems } = savedItemsVM;
+  useEffect(() => {
+    if (activeTab === 'my-builds') {
+      refreshBuilds();
+    } else if (activeTab === 'saved-builds') {
+      refreshSavedItems();
+      fetchCommunityBuilds().then(setCommunityBuilds);
+    } else if (activeTab === 'saved-products') {
+      refreshSavedItems();
+    }
+  }, [activeTab, refreshBuilds, refreshSavedItems]);
+
+  // Ensure any saved product IDs from Supabase nb_saved_products missing from catalog are fetched
+  useEffect(() => {
+    const missingIds = Array.from(savedItemsVM.savedProductIds).filter(
+      (id) => !catalog.some((p) => p.id === id)
+    );
+    if (missingIds.length === 0) return;
+
+    let isMounted = true;
+    (async () => {
+      const { data, error } = await supabase
+        .from('nb_pcparts')
+        .select(CATALOG_COLUMNS)
+        .in('pcpart_id', missingIds);
+      if (error) {
+        console.warn('[ProfileView] Failed to fetch missing saved products:', error.message);
+        return;
+      }
+      if (data && data.length > 0 && isMounted) {
+        const fetched = data.map((row) => rowToProduct(row as PcPartRow));
+        setCatalog((prev) => {
+          const existingIds = new Set(prev.map((p) => p.id));
+          const novel = fetched.filter((p) => !existingIds.has(p.id));
+          return novel.length > 0 ? [...prev, ...novel] : prev;
+        });
+      }
+    })();
+    return () => {
+      isMounted = false;
+    };
+  }, [savedItemsVM.savedProductIds, catalog]);
+
   const savedCommunityBuilds = communityBuilds.filter((b) => savedItemsVM.savedBuildIds.has(b.id));
   const savedProducts = catalog.filter((p) => savedItemsVM.savedProductIds.has(p.id));
 
@@ -204,7 +258,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
 
           {activeTab === 'my-builds' && (
             <div className="tab-panel">
-              {buildsVM.builds.length === 0 ? (
+              {buildsVM.loading && buildsVM.builds.length === 0 ? (
+                <p className="empty-state">Loading your saved builds…</p>
+              ) : buildsVM.builds.length === 0 ? (
                 <p className="empty-state">
                   No saved builds yet. Put one together in the Builder and save it from there.
                 </p>
@@ -337,7 +393,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
 
           {activeTab === 'saved-builds' && (
             <div className="tab-panel">
-              {savedCommunityBuilds.length === 0 ? (
+              {savedItemsVM.loading && savedCommunityBuilds.length === 0 ? (
+                <p className="empty-state">Loading saved builds…</p>
+              ) : savedCommunityBuilds.length === 0 ? (
                 <p className="empty-state">
                   No saved builds yet. Tap the heart on a build in Community to save it here.
                 </p>
@@ -348,18 +406,68 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
                       <div className="saved-card-image">
                         {build.imageUrl ? <img src={build.imageUrl} alt={build.title} /> : null}
                       </div>
-                      <span className="saved-build-author">{build.author}</span>
+                      <div className="saved-build-author-row">
+                        {build.authorAvatarUrl ? (
+                          <img src={build.authorAvatarUrl} alt={build.author} className="saved-author-avatar-img" />
+                        ) : (
+                          <span className="saved-author-avatar-initial" style={{ background: avatarColor(build.author) }}>
+                            {build.author.charAt(0).toUpperCase()}
+                          </span>
+                        )}
+                        <span className="saved-build-author">{build.author}</span>
+                      </div>
                       <h3 className="saved-card-title">{build.title}</h3>
-                      <p className="saved-card-subtitle">{build.parts[0]?.name}</p>
+                      <p className="saved-card-subtitle">{build.parts[0]?.name || 'Custom PC Build'}</p>
                       <div className="saved-card-footer">
                         <span className="saved-card-price">{formatBuildPrice(build.price)}</span>
-                        <button
-                          type="button"
-                          className="unsave-btn"
-                          onClick={() => savedItemsVM.toggleSavedBuild(build.id)}
-                        >
-                          Unsave
-                        </button>
+                        <div className="saved-card-actions-row">
+                          <button
+                            type="button"
+                            className="btn btn-card-action btn-card-check"
+                            onClick={() => setSelectedCommunityBuild(build)}
+                            title="Check build parts and specs"
+                          >
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                              <circle cx="12" cy="12" r="3" />
+                            </svg>
+                            <span>Check</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-card-action btn-card-load"
+                            onClick={() => {
+                              const partsToLoad: Record<string, Product | null> = {};
+                              for (const part of build.parts) {
+                                partsToLoad[part.category] = {
+                                  id: `community-${part.category.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                  name: part.name,
+                                  category: part.category as any,
+                                  price: part.price,
+                                  specs: { Details: part.specs },
+                                  rating: 4.8,
+                                };
+                              }
+                              builderVM.loadParts(partsToLoad, build.title);
+                              navigateTo('builder');
+                            }}
+                            title="Load build into Builder"
+                          >
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M12 20h9" />
+                              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                            </svg>
+                            <span>Builder</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="unsave-btn"
+                            onClick={() => savedItemsVM.toggleSavedBuild(build.id)}
+                            title="Remove from saved builds"
+                          >
+                            Unsave
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -370,7 +478,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
 
           {activeTab === 'saved-products' && (
             <div className="tab-panel">
-              {savedProducts.length === 0 ? (
+              {savedItemsVM.loading && savedProducts.length === 0 ? (
+                <p className="empty-state">Loading saved parts…</p>
+              ) : savedProducts.length === 0 ? (
                 <p className="empty-state">
                   No saved parts yet. Tap the bookmark icon on any component in Products or Builder to save it here.
                 </p>
@@ -490,6 +600,96 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
                 }}
               >
                 Delete Build
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Saved Community Build Details Modal */}
+      {selectedCommunityBuild && (
+        <div className="modal-overlay" onClick={() => setSelectedCommunityBuild(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="modal-head">
+              <div className="modal-head-author">
+                {selectedCommunityBuild.authorAvatarUrl ? (
+                  <img src={selectedCommunityBuild.authorAvatarUrl} alt={selectedCommunityBuild.author} className="avatar avatar-img" />
+                ) : (
+                  <span className="avatar avatar-initials" style={{ background: avatarColor(selectedCommunityBuild.author) }}>
+                    {selectedCommunityBuild.author.charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <span className="modal-eyebrow">{selectedCommunityBuild.author}</span>
+              </div>
+              <button type="button" className="modal-close" onClick={() => setSelectedCommunityBuild(null)} aria-label="Close">
+                ×
+              </button>
+            </div>
+
+            <h2 className="modal-title">{selectedCommunityBuild.title}</h2>
+            {selectedCommunityBuild.description && (
+              <p className="modal-description">{selectedCommunityBuild.description}</p>
+            )}
+
+            {selectedCommunityBuild.imageUrl && (
+              <div className="modal-image">
+                <img src={selectedCommunityBuild.imageUrl} alt={selectedCommunityBuild.title} />
+              </div>
+            )}
+
+            <div className="modal-price-row">
+              <span className="modal-price">{formatBuildPrice(selectedCommunityBuild.price)}</span>
+              <button
+                type="button"
+                className="unsave-btn"
+                onClick={() => {
+                  savedItemsVM.toggleSavedBuild(selectedCommunityBuild.id);
+                  setSelectedCommunityBuild(null);
+                }}
+              >
+                Unsave
+              </button>
+            </div>
+
+            <p className="modal-parts-label">PART LIST</p>
+            <div className="modal-parts">
+              {selectedCommunityBuild.parts.map((part, idx) => (
+                <div className="modal-part-row" key={`${selectedCommunityBuild.id}-${part.category}-${idx}`}>
+                  <div>
+                    <span className="modal-part-category">{part.category}</span>
+                    <p className="modal-part-name">{part.name}</p>
+                    {part.specs && <p className="modal-part-specs">{part.specs}</p>}
+                  </div>
+                  <span className="modal-part-price">{formatBuildPrice(part.price)}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setSelectedCommunityBuild(null)}>
+                Close
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const partsToLoad: Record<string, Product | null> = {};
+                  for (const part of selectedCommunityBuild.parts) {
+                    partsToLoad[part.category] = {
+                      id: `community-${part.category.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      name: part.name,
+                      category: part.category as any,
+                      price: part.price,
+                      specs: { Details: part.specs },
+                      rating: 4.8,
+                    };
+                  }
+                  builderVM.loadParts(partsToLoad, selectedCommunityBuild.title);
+                  setSelectedCommunityBuild(null);
+                  navigateTo('builder');
+                }}
+              >
+                Load into Builder
               </button>
             </div>
           </div>
@@ -1025,11 +1225,41 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
           object-fit: cover;
         }
 
+        .saved-build-author-row {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-bottom: 6px;
+        }
+
+        .saved-author-avatar-img {
+          width: 20px;
+          height: 20px;
+          border-radius: 50%;
+          object-fit: cover;
+          flex-shrink: 0;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .saved-author-avatar-initial {
+          width: 20px;
+          height: 20px;
+          border-radius: 50%;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 10px;
+          font-weight: 700;
+          color: #ffffff;
+          flex-shrink: 0;
+          user-select: none;
+        }
+
         .saved-build-author {
           font-size: 12px;
           font-weight: 500;
           color: rgba(255, 255, 255, 0.6);
-          margin-bottom: 6px;
+          margin-bottom: 0;
         }
 
         .saved-card-title {
@@ -1077,6 +1307,186 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, sa
         .unsave-btn:hover {
           color: #FFFFFF;
           background: rgba(255, 255, 255, 0.08);
+        }
+
+        .modal-overlay {
+          position: fixed;
+          inset: 0;
+          background: rgba(0, 0, 0, 0.75);
+          backdrop-filter: blur(6px);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 16px;
+          z-index: 10001;
+        }
+
+        .modal-card {
+          width: 100%;
+          max-width: 680px;
+          max-height: 90vh;
+          overflow-y: auto;
+          background: #0B0714;
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          border-radius: 20px;
+          padding: 28px;
+          box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+        }
+
+        .modal-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          margin-bottom: 12px;
+        }
+
+        .modal-head-author {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .modal-eyebrow {
+          font-size: 12px;
+          font-weight: 500;
+          color: rgba(255, 255, 255, 0.7);
+        }
+
+        .avatar {
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          flex-shrink: 0;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          overflow: hidden;
+        }
+
+        .avatar-img {
+          object-fit: cover;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .avatar-initials {
+          font-size: 11px;
+          font-weight: 700;
+          color: #FFFFFF;
+          user-select: none;
+        }
+
+        .modal-close {
+          background: transparent;
+          border: none;
+          color: rgba(255, 255, 255, 0.5);
+          font-size: 24px;
+          line-height: 1;
+          cursor: pointer;
+        }
+
+        .modal-close:hover {
+          color: #FFFFFF;
+        }
+
+        .modal-title {
+          font-size: 24px;
+          font-weight: 700;
+          margin: 0 0 8px;
+        }
+
+        .modal-description {
+          font-size: 13px;
+          font-weight: 400;
+          color: rgba(255, 255, 255, 0.5);
+          line-height: 1.5;
+          margin: 0 0 20px;
+        }
+
+        .modal-image {
+          width: 100%;
+          aspect-ratio: 16 / 11;
+          border-radius: 14px;
+          background: #3A3A42;
+          margin-bottom: 20px;
+          overflow: hidden;
+        }
+
+        .modal-image img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+        }
+
+        .modal-price-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          margin-bottom: 20px;
+        }
+
+        .modal-price {
+          font-size: 18px;
+          font-weight: 700;
+        }
+
+        .modal-parts-label {
+          font-size: 12px;
+          font-weight: 500;
+          color: #6FB8FF;
+          letter-spacing: 0.04em;
+          margin: 0 0 12px;
+        }
+
+        .modal-parts {
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          border-radius: 14px;
+          overflow: hidden;
+          margin-bottom: 28px;
+        }
+
+        .modal-part-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 14px 18px;
+          border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+        }
+
+        .modal-part-row:last-child {
+          border-bottom: none;
+        }
+
+        .modal-part-category {
+          font-size: 11px;
+          font-weight: 500;
+          color: #6FB8FF;
+          text-transform: uppercase;
+        }
+
+        .modal-part-name {
+          font-size: 15px;
+          font-weight: 600;
+          margin: 2px 0;
+        }
+
+        .modal-part-specs {
+          font-size: 12px;
+          color: rgba(255, 255, 255, 0.4);
+          margin: 0;
+        }
+
+        .modal-part-price {
+          font-size: 14px;
+          font-weight: 700;
+          white-space: nowrap;
+        }
+
+        .modal-actions {
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          gap: 12px;
         }
 
         @media (max-width: 800px) {

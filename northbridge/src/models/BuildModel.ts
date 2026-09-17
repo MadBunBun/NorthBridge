@@ -165,6 +165,7 @@ export interface CommunityBuild {
   parts: CommunityBuildPart[];
   userId?: string;
   createdAt?: string;
+  authorAvatarUrl?: string;
 }
 
 export function getCachedCommunityBuilds(): CommunityBuild[] {
@@ -208,6 +209,7 @@ export async function fetchCommunityBuilds(): Promise<CommunityBuild[]> {
         parts: Array.isArray(row.parts) ? row.parts : [],
         userId: row.user_id || undefined,
         createdAt: row.created_at,
+        authorAvatarUrl: resolveStorageUrl(row.author_avatar_url) || undefined,
       }));
 
       // Cache locally for instant next render
@@ -241,6 +243,7 @@ export async function saveCommunityBuild(
       price: build.price,
       likes: build.likes || 0,
       parts: build.parts,
+      author_avatar_url: build.authorAvatarUrl || null,
     });
 
     if (buildError) {
