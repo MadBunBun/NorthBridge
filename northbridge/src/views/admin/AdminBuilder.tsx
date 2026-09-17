@@ -1008,7 +1008,6 @@ export const AdminBuilder: React.FC<AdminBuilderProps> = ({ navigateTo, authVM }
                     <div className="gemini-title-wrap">
                       <SparklesIcon size={16} className="text-indigo-400" />
                       <strong>Gemini AI Optimization Assistant</strong>
-                      <span className="gemini-badge">Gemini 2.5 Flash</span>
                     </div>
                     <div className="gemini-actions-wrap">
                       <button
