@@ -1,5 +1,6 @@
 import type { Product } from './ProductModel';
 import { supabase } from '../lib/supabaseClient';
+import { resolveStorageUrl } from '../lib/storageService';
 
 export interface SavedBuild {
   id: string;
@@ -201,7 +202,7 @@ export async function fetchCommunityBuilds(): Promise<CommunityBuild[]> {
         author: row.author,
         title: row.title,
         description: row.description || '',
-        imageUrl: row.image_url || undefined,
+        imageUrl: resolveStorageUrl(row.image_url),
         price: Number(row.price) || 0,
         likes: Number(row.likes) || 0,
         parts: Array.isArray(row.parts) ? row.parts : [],

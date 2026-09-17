@@ -8,6 +8,7 @@
 import type { Category, Product } from '../models/ProductModel';
 import { supabase } from '../lib/supabaseClient';
 import { parsePcpartSpecs } from './pcpartSpecs';
+import { resolveStorageUrl } from '../lib/storageService';
 
 interface PcPartRow {
   pcpart_id: string;
@@ -33,7 +34,7 @@ export function rowToProduct(row: PcPartRow): Product {
     price: row.pcpart_price,
     specs: Object.fromEntries(specs.map((s) => [s.label, s.value])),
     rating: 0,
-    imageUrl: row.pcpart_image_url ?? undefined,
+    imageUrl: resolveStorageUrl(row.pcpart_image_url),
     benchmarkScore: row.pcpart_benchmark_score ?? undefined,
     stock: row.pcpart_stock ?? undefined,
     brand: row.pcpart_brand ?? undefined,

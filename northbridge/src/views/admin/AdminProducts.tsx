@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import type { PageId } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { supabase } from '../../lib/supabaseClient';
-import { uploadImageToR2, cropImageTo16by9Preview } from '../../lib/storageService';
+import { uploadImageToR2, cropImageTo16by9Preview, resolveStorageUrl } from '../../lib/storageService';
 import { AdminLayout } from './AdminShared';
 import bgImage from '../../assets/main bg.png';
 import { findMatches } from '../../shared/matchName';
@@ -392,7 +392,7 @@ function rowToProduct(row: PcPartRow): Product {
     stock: row.pcpart_stock,
     warranty: row.pcpart_warranty ?? '',
     features,
-    imageUrl: row.pcpart_image_url ?? undefined,
+    imageUrl: resolveStorageUrl(row.pcpart_image_url),
     specs,
     isPublished: row.pcpart_is_published,
     benchmarkScore: row.pcpart_benchmark_score ?? undefined,

@@ -22,9 +22,7 @@ const getAuthErrorMessage = (error: AuthError): string =>
 // exposes, and that's the full integration; there's no manual JWT handling.
 type UserRole = 'user' | 'admin';
 
-// Enforced client-side (fails fast, no wasted upload) and mirrored by the
-// `avatars` bucket's file_size_limit in supabase/migrations/20260814_avatar_storage.sql
-// (fails safe, since anyone hitting the Storage API directly skips this check).
+// Enforced client-side before image optimization and upload to Cloudflare R2.
 export const MAX_AVATAR_BYTES = 15 * 1024 * 1024;
 
 export function useAuthViewModel() {

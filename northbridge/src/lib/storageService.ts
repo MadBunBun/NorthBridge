@@ -141,20 +141,28 @@ export async function cropImageTo16by9Preview(file: File): Promise<string> {
 /**
  * Uploads an image file to Cloudflare R2 via the Supabase Edge Function 'r2-upload'.
  * Automatically crops 'products' images to 16:9 aspect ratio so any image fits cleanly.
+ * Automatically crops 'avatars' images to 1:1 square aspect ratio (512x512 WebP) for crisp profile photos.
  * @param file The File object from an <input type="file">
- * @param folder Subfolder name in R2 (e.g. 'builds', 'products')
+ * @param folder Subfolder name in R2 (e.g. 'builds', 'products', 'avatars', 'general')
  * @param options Optional optimization options
  * @returns UploadResult containing the public CDN URL
  */
 export async function uploadImageToR2(
   file: File,
-  folder: 'builds' | 'products' | 'general' = 'builds',
+  folder: 'builds' | 'products' | 'avatars' | 'general' = 'builds',
   options: ImageOptimizationOptions = {}
 ): Promise<UploadResult> {
   try {
-    // For products, automatically default to 16:9 center crop so non-16:9 photos fit seamlessly
+    // Automatic aspect ratio & resolution defaults per target folder
+    const defaultOptions: Partial<ImageOptimizationOptions> =
+      folder === 'products'
+        ? { cropToAspectRatio: 16 / 9 }
+        : folder === 'avatars'
+        ? { cropToAspectRatio: 1, maxWidth: 512, maxHeight: 512, quality: 0.85 }
+        : {};
+
     const effectiveOptions: ImageOptimizationOptions = {
-      ...(folder === 'products' ? { cropToAspectRatio: 16 / 9 } : {}),
+      ...defaultOptions,
       ...options,
     };
 
@@ -209,3 +217,19 @@ export async function deleteImageFromR2(key: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Resolves an image URL, automatically converting blocked or unreachable *.r2.dev subdomains
+ * into reliable Supabase Edge Function proxy URLs.
+ */
+export function resolveStorageUrl(url: string | null | undefined): string | undefined {
+  if (!url) return undefined;
+  // Match https://pub-<hash>.r2.dev/<key>
+  const r2Match = url.match(/^https:\/\/[^/]+\.r2\.dev\/(.+)$/);
+  if (r2Match) {
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://dzbsjnusmjxvzevnpqwg.supabase.co';
+    return `${supabaseUrl}/functions/v1/r2-upload?key=${encodeURIComponent(r2Match[1])}`;
+  }
+  return url;
+}
+
