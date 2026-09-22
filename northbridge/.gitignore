@@ -27,5 +27,11 @@ dist-ssr
 *.sln
 *.sw?
 
-# Supabase temp
+# Supabase temp & local CLI state
 supabase/.temp/
+
+# Scraper local files & logs
+scripts/scrape/.env*
+!scripts/scrape/.env.local.example
+scripts/scrape/logs/
+
