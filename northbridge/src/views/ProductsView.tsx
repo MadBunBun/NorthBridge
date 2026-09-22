@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { Product } from '../models/ProductModel';
 import type { PageId } from '../models/NavigationModel';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import { useProductsViewModel } from '../viewmodels/useProductsViewModel';
+import { logSearchQuery } from '../lib/analyticsService';
 import bgImage from '../assets/main bg.png';
 import bookmarkIcon from '../assets/bookmark.svg';
 
@@ -65,6 +66,17 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
   const filteredProducts = [...productsVM.products].sort((a, b) =>
     sortAsc ? a.price - b.price : b.price - a.price
   );
+
+  useEffect(() => {
+    if (productsVM.searchQuery.trim().length >= 2) {
+      logSearchQuery({
+        query: productsVM.searchQuery,
+        category: productsVM.selectedCategory,
+        resultCount: filteredProducts.length,
+        source: 'catalog',
+      });
+    }
+  }, [productsVM.searchQuery, productsVM.selectedCategory, filteredProducts.length]);
 
   const openProduct = (product: Product) => setSelectedProduct(product);
   const closeModal = () => setSelectedProduct(null);

@@ -3,6 +3,7 @@ import type { PageId } from '../models/NavigationModel';
 import type { CommunityBuild as Build } from '../models/BuildModel';
 import { fetchCommunityBuilds, getCachedCommunityBuilds } from '../models/BuildModel';
 import type { Category, Product } from '../models/ProductModel';
+import { logSearchQuery } from '../lib/analyticsService';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
@@ -61,6 +62,17 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
       );
     })
     .sort((a, b) => (sortMostPopular ? b.likes - a.likes : a.likes - b.likes));
+
+  useEffect(() => {
+    if (query.trim().length >= 2) {
+      logSearchQuery({
+        query: query,
+        category: 'All',
+        resultCount: filteredBuilds.length,
+        source: 'builds',
+      });
+    }
+  }, [query, filteredBuilds.length]);
 
   const openBuild = (build: Build) => setSelectedBuild(build);
   const closeModal = () => setSelectedBuild(null);
