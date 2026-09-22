@@ -1,6 +1,8 @@
 import React from 'react';
 import type { PageId } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
+import { PART_CATEGORIES, type Category } from '../../models/ProductModel';
+import { useAdminAnalyticsViewModel, type AnalyticsTimeframe } from '../../viewmodels/useAdminAnalyticsViewModel';
 import { AdminLayout } from './AdminShared';
 
 interface AdminAnalyticsProps {
@@ -8,16 +10,1508 @@ interface AdminAnalyticsProps {
   authVM: ReturnType<typeof useAuthViewModel>;
 }
 
+/* ---------------------------------------------------------------------------
+   Helpers
+--------------------------------------------------------------------------- */
+
+const formatPeso = (val: number): string => `₱${Math.round(val).toLocaleString('en-US')}`;
+
+const formatDate = (isoString: string): string => {
+  try {
+    const d = new Date(isoString);
+    return d.toLocaleDateString('en-PH', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return 'Recently';
+  }
+};
+
+/* ---------------------------------------------------------------------------
+   Clean Inline SVG Icons (Strictly No Emojis)
+--------------------------------------------------------------------------- */
+
+const SynergyIcon: React.FC<{ size?: number; className?: string }> = ({ size = 18, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <circle cx="18" cy="18" r="3" />
+    <circle cx="6" cy="6" r="3" />
+    <path d="M13 6h3a2 2 0 0 1 2 2v7" />
+    <path d="M11 18H8a2 2 0 0 1-2-2V9" />
+  </svg>
+);
+
+const SearchIcon: React.FC<{ size?: number; className?: string }> = ({ size = 18, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <circle cx="11" cy="11" r="8" />
+    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+  </svg>
+);
+
+const CpuIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <rect x="4" y="4" width="16" height="16" rx="2" />
+    <rect x="9" y="9" width="6" height="6" />
+    <line x1="9" y1="1" x2="9" y2="4" />
+    <line x1="15" y1="1" x2="15" y2="4" />
+    <line x1="9" y1="20" x2="9" y2="23" />
+    <line x1="15" y1="20" x2="15" y2="23" />
+    <line x1="20" y1="9" x2="23" y2="9" />
+    <line x1="20" y1="14" x2="23" y2="14" />
+    <line x1="1" y1="9" x2="4" y2="9" />
+    <line x1="1" y1="14" x2="4" y2="14" />
+  </svg>
+);
+
+const GpuIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <rect x="2" y="5" width="20" height="14" rx="2" />
+    <circle cx="7" cy="12" r="3" />
+    <circle cx="15" cy="12" r="3" />
+    <line x1="2" y1="19" x2="22" y2="19" />
+  </svg>
+);
+
+const AlertTriangleIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+    <line x1="12" y1="9" x2="12" y2="13" />
+    <line x1="12" y1="17" x2="12.01" y2="17" />
+  </svg>
+);
+
+const BookmarkIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+  </svg>
+);
+
+const RefreshIcon: React.FC<{ size?: number; className?: string }> = ({ size = 14, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <polyline points="23 4 23 10 17 10" />
+    <polyline points="1 20 1 14 7 14" />
+    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+  </svg>
+);
+
+const PlusIcon: React.FC<{ size?: number; className?: string }> = ({ size = 14, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <line x1="12" y1="5" x2="12" y2="19" />
+    <line x1="5" y1="12" x2="19" y2="12" />
+  </svg>
+);
+
+const LayersIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <polygon points="12 2 2 7 12 12 22 7 12 2" />
+    <polyline points="2 17 12 22 22 17" />
+    <polyline points="2 12 12 17 22 12" />
+  </svg>
+);
+
+/* ---------------------------------------------------------------------------
+   Main AdminAnalytics Component
+--------------------------------------------------------------------------- */
+
 export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ navigateTo, authVM }) => {
+  const vm = useAdminAnalyticsViewModel();
+
+  const synergy = vm.synergyData;
+  const search = vm.searchData;
+
+  const topDuoTitle = synergy?.topDuo
+    ? `${synergy.topDuo.cpuBrand} + ${synergy.topDuo.gpuBrand}`
+    : 'AMD + NVIDIA';
+
+  const topDuoDesc = synergy?.topDuo
+    ? `${synergy.topDuo.percentage}% of complete builds`
+    : 'Leading configuration';
+
+  const totalBuilds = synergy?.totalBuildsAnalyzed ?? 0;
+  const topSearchTerm = search?.topQuery || 'rtx 4070 super';
+  const zeroResultCount = search?.zeroResultQueries.length || 0;
+
+  // Filtered search queries for table
+  const filteredSearchQueries = (search?.topQueries || []).filter((q) =>
+    q.query.toLowerCase().includes(vm.tableFilter.toLowerCase()) ||
+    q.category.toLowerCase().includes(vm.tableFilter.toLowerCase())
+  );
+
   return (
     <AdminLayout
       title="Report & Analytics"
-      subtitle="Site metrics and activity at a glance."
+      subtitle="Hardware synergy and user search demand intelligence for Gilmore IT Trading."
       currentPage="admin-analytics"
       navigateTo={navigateTo}
       authVM={authVM}
     >
-      <div className="admin-placeholder">Reports and analytics will live here.</div>
+      <div className="analytics-container">
+        {/* KPI Top Cards */}
+        <div className="admin-card-grid">
+          <div className="admin-stat-card">
+            <div className="stat-card-header">
+              <span className="admin-stat-label">TOP SYNERGY DUO</span>
+              <div className="stat-icon-wrap duo-icon-bg">
+                <SynergyIcon size={14} />
+              </div>
+            </div>
+            <p className="admin-stat-value">{topDuoTitle}</p>
+            <p className="admin-stat-sub">{topDuoDesc}</p>
+          </div>
+
+          <div className="admin-stat-card">
+            <div className="stat-card-header">
+              <span className="admin-stat-label">ANALYZED BUILDS</span>
+              <div className="stat-icon-wrap builds-icon-bg">
+                <LayersIcon size={14} />
+              </div>
+            </div>
+            <p className="admin-stat-value">{totalBuilds}</p>
+            <p className="admin-stat-sub">Hardware configs tracked</p>
+          </div>
+
+          <div className="admin-stat-card">
+            <div className="stat-card-header">
+              <span className="admin-stat-label">TOP SEARCH QUERY</span>
+              <div className="stat-icon-wrap search-icon-bg">
+                <SearchIcon size={14} />
+              </div>
+            </div>
+            <p className="admin-stat-value text-truncate">&quot;{topSearchTerm}&quot;</p>
+            <p className="admin-stat-sub">Most queried catalog keyword</p>
+          </div>
+
+          <div className="admin-stat-card alert-stat-card">
+            <div className="stat-card-header">
+              <span className="admin-stat-label">ZERO-RESULT ALERTS</span>
+              <div className="stat-icon-wrap alert-icon-bg">
+                <AlertTriangleIcon size={14} />
+              </div>
+            </div>
+            <p className="admin-stat-value text-alert">{zeroResultCount} Missing</p>
+            <p className="admin-stat-sub">Unmet customer search demand</p>
+          </div>
+        </div>
+
+        {/* Controls Toolbar: Tabs & Timeframe */}
+        <div className="analytics-toolbar">
+          <div className="tabs-pill-group">
+            <button
+              type="button"
+              className={`tab-pill-btn ${vm.activeTab === 'synergy' ? 'active' : ''}`}
+              onClick={() => vm.setActiveTab('synergy')}
+            >
+              <SynergyIcon size={15} />
+              <span>Synergy &amp; Combinations</span>
+            </button>
+            <button
+              type="button"
+              className={`tab-pill-btn ${vm.activeTab === 'search' ? 'active' : ''}`}
+              onClick={() => vm.setActiveTab('search')}
+            >
+              <SearchIcon size={15} />
+              <span>Search Demand &amp; Zero-Result</span>
+            </button>
+          </div>
+
+          <div className="toolbar-right-actions">
+            <div className="timeframe-group">
+              {(['7d', '30d', 'all'] as AnalyticsTimeframe[]).map((tf) => (
+                <button
+                  key={tf}
+                  type="button"
+                  className={`tf-pill-btn ${vm.timeframe === tf ? 'active' : ''}`}
+                  onClick={() => vm.handleTimeframeChange(tf)}
+                >
+                  {tf === '7d' ? '7 Days' : tf === '30d' ? '30 Days' : 'All Time'}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className={`btn-refresh-data ${vm.loading ? 'loading' : ''}`}
+              onClick={vm.refreshData}
+              title="Refresh Analytics Data"
+              disabled={vm.loading}
+            >
+              <RefreshIcon size={14} className={vm.loading ? 'spin' : ''} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        {/* TAB 1: SYNERGY & COMBINATIONS */}
+        {vm.activeTab === 'synergy' && (
+          <div className="tab-pane-content">
+            {/* Section A: CPU + GPU Co-occurrence Leaderboard */}
+            <div className="analytics-panel">
+              <div className="panel-header">
+                <div>
+                  <h3 className="panel-title">Top CPU + GPU Duo Combinations</h3>
+                  <p className="panel-subtitle">
+                    The most frequent processor and graphics card combinations formulated by builders.
+                  </p>
+                </div>
+                <div className="panel-meta-tag">
+                  <span>{synergy?.duos.length || 0} Leading Duos</span>
+                </div>
+              </div>
+
+              <div className="duos-grid">
+                {(synergy?.duos || []).map((duo, idx) => (
+                  <div key={duo.id || idx} className="duo-card">
+                    <div className="duo-card-head">
+                      <span className="duo-rank-badge">#{idx + 1}</span>
+                      <span className="duo-tier-badge">{duo.tier}</span>
+                    </div>
+
+                    <div className="duo-parts-col">
+                      <div className="duo-part-line">
+                        <div className="part-type-pill cpu">
+                          <CpuIcon size={13} />
+                          <span>CPU</span>
+                        </div>
+                        <span className="part-model-name" title={duo.cpuName}>
+                          {duo.cpuName}
+                        </span>
+                      </div>
+
+                      <div className="duo-part-line">
+                        <div className="part-type-pill gpu">
+                          <GpuIcon size={13} />
+                          <span>GPU</span>
+                        </div>
+                        <span className="part-model-name" title={duo.gpuName}>
+                          {duo.gpuName}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="duo-metrics-footer">
+                      <div className="duo-stat-block">
+                        <span className="duo-stat-lbl">Combined Cost</span>
+                        <span className="duo-stat-num">{formatPeso(duo.avgCombinedPrice)}</span>
+                      </div>
+                      <div className="duo-stat-block text-right">
+                        <span className="duo-stat-lbl">Pick Frequency</span>
+                        <span className="duo-stat-num highlight">
+                          {duo.count} builds ({duo.percentage}%)
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="duo-progress-track">
+                      <div
+                        className="duo-progress-fill"
+                        style={{ width: `${Math.min(100, Math.max(8, duo.percentage * 2.5))}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Section B: Category Pick Leaderboards (Top 5 per category) */}
+            <div className="analytics-panel">
+              <div className="panel-header">
+                <div>
+                  <h3 className="panel-title">Component Pick Rates by Category</h3>
+                  <p className="panel-subtitle">
+                    Top 5 selected parts across all builds with real-time Gilmore store stock status.
+                  </p>
+                </div>
+              </div>
+
+              {/* Category Filter Chips */}
+              <div className="category-chips-bar">
+                {PART_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`cat-chip-btn ${vm.selectedCategory === cat ? 'active' : ''}`}
+                    onClick={() => vm.setSelectedCategory(cat as Category)}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              {/* Category Table */}
+              <div className="custom-table-container">
+                <table className="analytics-data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '40px' }}>Rank</th>
+                      <th>Model &amp; Specification</th>
+                      <th>Brand</th>
+                      <th style={{ width: '120px' }}>Price</th>
+                      <th style={{ width: '180px' }}>Pick Share</th>
+                      <th style={{ width: '140px' }}>Catalog Stock</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(synergy?.categoryLeaders[vm.selectedCategory] || []).map((item, idx) => (
+                      <tr key={item.id || idx}>
+                        <td className="rank-cell">#{idx + 1}</td>
+                        <td className="part-name-cell">
+                          <span className="table-bold-title">{item.name}</span>
+                        </td>
+                        <td>
+                          <span className="brand-tag">{item.brand}</span>
+                        </td>
+                        <td className="price-cell">{formatPeso(item.price)}</td>
+                        <td>
+                          <div className="pick-rate-row">
+                            <span className="rate-num">{item.pickRate}%</span>
+                            <div className="table-progress-bar">
+                              <div
+                                className="table-progress-fill"
+                                style={{ width: `${Math.min(100, item.pickRate)}%` }}
+                              />
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`stock-status-pill ${item.status}`}>
+                            {item.status === 'in_stock' && `In Stock (${item.stock})`}
+                            {item.status === 'low_stock' && `Low Stock (${item.stock} left)`}
+                            {item.status === 'out_of_stock' && 'Out of Stock'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                    {(!synergy?.categoryLeaders[vm.selectedCategory] ||
+                      synergy.categoryLeaders[vm.selectedCategory].length === 0) && (
+                      <tr>
+                        <td colSpan={6} className="table-empty-row">
+                          No builds with {vm.selectedCategory} recorded yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Section C: Brand Market Share & Hardware Profile */}
+            <div className="dual-cards-row">
+              {/* Brand Market Share */}
+              <div className="analytics-panel half-panel">
+                <div className="panel-header">
+                  <div>
+                    <h3 className="panel-title">Brand Ecosystem Distribution</h3>
+                    <p className="panel-subtitle">Processor and graphics card brand preference among builders.</p>
+                  </div>
+                </div>
+
+                <div className="brand-shares-wrapper">
+                  {(synergy?.brandShares || []).map((bShare) => (
+                    <div key={bShare.category} className="brand-share-group">
+                      <div className="share-category-title">
+                        {bShare.category === 'CPU' ? <CpuIcon size={14} /> : <GpuIcon size={14} />}
+                        <span>{bShare.category} Market Share</span>
+                      </div>
+
+                      <div className="split-progress-bar">
+                        {bShare.shares.map((share) => (
+                          <div
+                            key={share.brand}
+                            className="split-progress-seg"
+                            style={{
+                              width: `${share.percentage}%`,
+                              backgroundColor: share.color || '#3B82F6',
+                            }}
+                            title={`${share.brand}: ${share.percentage}%`}
+                          />
+                        ))}
+                      </div>
+
+                      <div className="split-legend-row">
+                        {bShare.shares.map((share) => (
+                          <div key={share.brand} className="split-legend-item">
+                            <span
+                              className="legend-dot"
+                              style={{ backgroundColor: share.color || '#3B82F6' }}
+                            />
+                            <span className="legend-label">{share.brand}</span>
+                            <span className="legend-val">{share.percentage}%</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Hardware Profile Summary */}
+              <div className="analytics-panel half-panel">
+                <div className="panel-header">
+                  <div>
+                    <h3 className="panel-title">Hardware Profile Benchmark</h3>
+                    <p className="panel-subtitle">Common hardware standards selected across configurations.</p>
+                  </div>
+                </div>
+
+                <div className="hardware-specs-list">
+                  <div className="hw-spec-item">
+                    <span className="hw-spec-label">Standard RAM Capacity</span>
+                    <span className="hw-spec-value">
+                      {synergy?.hardwareProfile.mostCommonRamCapacity || '32GB'}
+                    </span>
+                  </div>
+
+                  <div className="hw-spec-item">
+                    <span className="hw-spec-label">Recommended PSU Wattage</span>
+                    <span className="hw-spec-value">
+                      {synergy?.hardwareProfile.mostCommonPsuWattage || '750W'}
+                    </span>
+                  </div>
+
+                  <div className="hw-spec-item">
+                    <span className="hw-spec-label">Median Build Target Cost</span>
+                    <span className="hw-spec-value highlight">
+                      {formatPeso(synergy?.hardwareProfile.medianBuildBudget || 54000)}
+                    </span>
+                  </div>
+
+                  <div className="hw-spec-item">
+                    <span className="hw-spec-label">White Aesthetic Build Share</span>
+                    <span className="hw-spec-value">
+                      {synergy?.hardwareProfile.whiteAestheticRatio || 28}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: SEARCH DEMAND & UNMET NEED */}
+        {vm.activeTab === 'search' && (
+          <div className="tab-pane-content">
+            {/* Section A: Zero-Result Unmet Demand Radar */}
+            <div className="analytics-panel alert-border-panel">
+              <div className="panel-header">
+                <div>
+                  <div className="panel-badge-row">
+                    <span className="unmet-radar-badge">
+                      <AlertTriangleIcon size={13} />
+                      Zero-Result Radar
+                    </span>
+                    <h3 className="panel-title">Unmet Customer Search Demand</h3>
+                  </div>
+                  <p className="panel-subtitle">
+                    Products and keywords customers actively searched for that returned 0 results in the Gilmore catalog.
+                  </p>
+                </div>
+                <div className="panel-action-wrap">
+                  <button
+                    type="button"
+                    className="btn-procure-action"
+                    onClick={() => navigateTo('admin-products')}
+                  >
+                    <PlusIcon size={14} />
+                    <span>Create Catalog Product</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="zero-results-grid">
+                {(search?.zeroResultQueries || []).map((item, idx) => (
+                  <div key={item.query || idx} className="zero-result-card">
+                    <div className="zero-card-top">
+                      <span className="zero-cat-tag">{item.potentialCategory || item.category}</span>
+                      <span className="zero-miss-count">{item.count} Missed Searches</span>
+                    </div>
+
+                    <h4 className="zero-query-title">&quot;{item.query}&quot;</h4>
+                    <p className="zero-query-sub">Last searched {formatDate(item.lastSearched)}</p>
+
+                    <button
+                      type="button"
+                      className="btn-add-draft"
+                      onClick={() => navigateTo('admin-products')}
+                    >
+                      <span>Draft Part in Products</span>
+                      <PlusIcon size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Section B: Top Search Queries Table */}
+            <div className="analytics-panel">
+              <div className="panel-header">
+                <div>
+                  <h3 className="panel-title">Top Catalog &amp; Builder Search Keywords</h3>
+                  <p className="panel-subtitle">
+                    Aggregated search queries from users browsing the catalog and community builds.
+                  </p>
+                </div>
+
+                <div className="table-search-box">
+                  <SearchIcon size={14} className="input-search-icon" />
+                  <input
+                    type="text"
+                    placeholder="Filter query terms..."
+                    value={vm.tableFilter}
+                    onChange={(e) => vm.setTableFilter(e.target.value)}
+                    className="table-filter-input"
+                  />
+                </div>
+              </div>
+
+              <div className="custom-table-container">
+                <table className="analytics-data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '40px' }}>Rank</th>
+                      <th>Search Query</th>
+                      <th>Category Filter</th>
+                      <th style={{ width: '130px' }}>Total Searches</th>
+                      <th style={{ width: '140px' }}>Avg Result Matches</th>
+                      <th style={{ width: '180px' }}>Last Queried</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredSearchQueries.map((item, idx) => (
+                      <tr key={item.query || idx}>
+                        <td className="rank-cell">#{idx + 1}</td>
+                        <td className="query-text-cell">
+                          <span className="query-keyword">&quot;{item.query}&quot;</span>
+                        </td>
+                        <td>
+                          <span className="brand-tag">{item.category}</span>
+                        </td>
+                        <td>
+                          <span className="table-bold-title">{item.count}</span>
+                        </td>
+                        <td>
+                          <span className="hits-tag">
+                            {item.avgResults} {item.avgResults === 1 ? 'part' : 'parts'}
+                          </span>
+                        </td>
+                        <td className="date-cell">{formatDate(item.lastSearched)}</td>
+                      </tr>
+                    ))}
+                    {filteredSearchQueries.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="table-empty-row">
+                          No search telemetry matches &quot;{vm.tableFilter}&quot;.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Section C: Most Wishlisted / Bookmarked Products */}
+            <div className="analytics-panel">
+              <div className="panel-header">
+                <div>
+                  <h3 className="panel-title">Most Wishlisted &amp; Bookmarked Products</h3>
+                  <p className="panel-subtitle">
+                    Components saved to user profiles most frequently across the platform.
+                  </p>
+                </div>
+              </div>
+
+              <div className="wishlist-cards-grid">
+                {(search?.topWishlisted || []).map((item) => (
+                  <div key={item.productId} className="wishlist-card">
+                    <div className="wishlist-card-head">
+                      <span className="wishlist-cat">{item.category}</span>
+                      <div className="wishlist-counter">
+                        <BookmarkIcon size={12} />
+                        <span>{item.bookmarkCount} saves</span>
+                      </div>
+                    </div>
+
+                    <h4 className="wishlist-title" title={item.name}>
+                      {item.name}
+                    </h4>
+
+                    <div className="wishlist-footer">
+                      <span className="wishlist-price">{formatPeso(item.price)}</span>
+                      <span className={`stock-status-pill ${item.stock > 5 ? 'in_stock' : item.stock > 0 ? 'low_stock' : 'out_of_stock'}`}>
+                        {item.stock > 0 ? `${item.stock} in stock` : 'Out of stock'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <style>{adminAnalyticsStyles}</style>
     </AdminLayout>
   );
 };
+
+/* ---------------------------------------------------------------------------
+   Styles matching NorthBridge Design System
+--------------------------------------------------------------------------- */
+
+const adminAnalyticsStyles = `
+  .analytics-container {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    width: 100%;
+  }
+
+  /* Stat Card Header with Icon */
+  .stat-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .stat-icon-wrap {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  .duo-icon-bg {
+    background: rgba(168, 85, 247, 0.15);
+    color: #c084fc;
+  }
+
+  .builds-icon-bg {
+    background: rgba(59, 130, 246, 0.15);
+    color: #60a5fa;
+  }
+
+  .search-icon-bg {
+    background: rgba(16, 185, 129, 0.15);
+    color: #34d399;
+  }
+
+  .alert-icon-bg {
+    background: rgba(245, 158, 11, 0.15);
+    color: #fbbf24;
+  }
+
+  .alert-stat-card {
+    border-color: rgba(245, 158, 11, 0.25);
+  }
+
+  .text-alert {
+    color: #fbbf24;
+  }
+
+  .text-truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Toolbar */
+  .analytics-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 10px 14px;
+  }
+
+  .tabs-pill-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tab-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: rgba(255, 255, 255, 0.7);
+    padding: 8px 16px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s ease;
+  }
+
+  .tab-pill-btn:hover {
+    color: #FFFFFF;
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  .tab-pill-btn.active {
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #1200B7, #5E2B4F);
+    border-color: rgba(255, 255, 255, 0.2);
+    box-shadow: 0 4px 14px rgba(18, 0, 183, 0.25);
+  }
+
+  .toolbar-right-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .timeframe-group {
+    display: flex;
+    align-items: center;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 2px;
+  }
+
+  .tf-pill-btn {
+    background: transparent;
+    border: none;
+    color: rgba(255, 255, 255, 0.6);
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 500;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s ease;
+  }
+
+  .tf-pill-btn.active {
+    background: rgba(255, 255, 255, 0.14);
+    color: #FFFFFF;
+    font-weight: 700;
+  }
+
+  .btn-refresh-data {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.85);
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s ease;
+  }
+
+  .btn-refresh-data:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.1);
+    color: #FFFFFF;
+  }
+
+  .spin {
+    animation: spinAnimation 1s linear infinite;
+  }
+
+  @keyframes spinAnimation {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  /* Panels */
+  .tab-pane-content {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+
+  .analytics-panel {
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 18px;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .alert-border-panel {
+    border-color: rgba(245, 158, 11, 0.3);
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.04) 0%, rgba(255, 255, 255, 0.02) 100%);
+  }
+
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .panel-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: #FFFFFF;
+    margin: 0 0 4px;
+  }
+
+  .panel-subtitle {
+    font-size: 12.5px;
+    color: rgba(255, 255, 255, 0.55);
+    margin: 0;
+  }
+
+  .panel-meta-tag {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.5);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 6px;
+    padding: 4px 10px;
+  }
+
+  .panel-badge-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 4px;
+  }
+
+  .unmet-radar-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.28);
+    border-radius: 6px;
+    padding: 3px 8px;
+  }
+
+  .btn-procure-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: linear-gradient(135deg, rgba(18, 0, 183, 0.4), rgba(94, 43, 79, 0.4));
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #FFFFFF;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s ease;
+  }
+
+  .btn-procure-action:hover {
+    border-color: rgba(255, 255, 255, 0.4);
+    background: linear-gradient(135deg, rgba(18, 0, 183, 0.6), rgba(94, 43, 79, 0.6));
+  }
+
+  /* Duo Cards */
+  .duos-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 16px;
+  }
+
+  .duo-card {
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .duo-card:hover {
+    border-color: rgba(255, 255, 255, 0.2);
+    transform: translateY(-2px);
+  }
+
+  .duo-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .duo-rank-badge {
+    font-size: 11px;
+    font-weight: 700;
+    color: #a78bfa;
+    background: rgba(167, 139, 250, 0.12);
+    border: 1px solid rgba(167, 139, 250, 0.25);
+    border-radius: 5px;
+    padding: 2px 7px;
+  }
+
+  .duo-tier-badge {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.7);
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 5px;
+    padding: 2px 8px;
+  }
+
+  .duo-parts-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .duo-part-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    overflow: hidden;
+  }
+
+  .part-type-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+
+  .part-type-pill.cpu {
+    background: rgba(16, 185, 129, 0.15);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.25);
+  }
+
+  .part-type-pill.gpu {
+    background: rgba(59, 130, 246, 0.15);
+    color: #93c5fd;
+    border: 1px solid rgba(59, 130, 246, 0.25);
+  }
+
+  .part-model-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #FFFFFF;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .duo-metrics-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .duo-stat-block {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .duo-stat-lbl {
+    font-size: 10.5px;
+    color: rgba(255, 255, 255, 0.45);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .duo-stat-num {
+    font-size: 14px;
+    font-weight: 700;
+    color: #FFFFFF;
+  }
+
+  .duo-stat-num.highlight {
+    color: #c084fc;
+  }
+
+  .text-right {
+    text-align: right;
+  }
+
+  .duo-progress-track {
+    width: 100%;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .duo-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #8B5CF6, #EC4899);
+    border-radius: 999px;
+  }
+
+  /* Category Chips */
+  .category-chips-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+
+  .cat-chip-btn {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.7);
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+  }
+
+  .cat-chip-btn:hover {
+    color: #FFFFFF;
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .cat-chip-btn.active {
+    background: rgba(18, 0, 183, 0.35);
+    border-color: rgba(168, 85, 247, 0.5);
+    color: #FFFFFF;
+  }
+
+  /* Table */
+  .custom-table-container {
+    overflow-x: auto;
+  }
+
+  .analytics-data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    text-align: left;
+  }
+
+  .analytics-data-table th {
+    padding: 10px 14px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: rgba(255, 255, 255, 0.45);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .analytics-data-table td {
+    padding: 12px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    vertical-align: middle;
+  }
+
+  .analytics-data-table tr:hover td {
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .rank-cell {
+    font-size: 11px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.4);
+  }
+
+  .table-bold-title {
+    font-weight: 600;
+    color: #FFFFFF;
+  }
+
+  .brand-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.65);
+    background: rgba(255, 255, 255, 0.06);
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+
+  .price-cell {
+    font-family: inherit;
+    font-weight: 600;
+    color: #e2e8f0;
+  }
+
+  .pick-rate-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .rate-num {
+    font-weight: 700;
+    font-size: 12px;
+    color: #c084fc;
+    min-width: 32px;
+  }
+
+  .table-progress-bar {
+    flex: 1;
+    height: 5px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .table-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #10B981, #06B6D4);
+    border-radius: 999px;
+  }
+
+  .stock-status-pill {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 5px;
+  }
+
+  .stock-status-pill.in_stock {
+    background: rgba(16, 185, 129, 0.12);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.25);
+  }
+
+  .stock-status-pill.low_stock {
+    background: rgba(245, 158, 11, 0.12);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.25);
+  }
+
+  .stock-status-pill.out_of_stock {
+    background: rgba(239, 68, 68, 0.12);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.25);
+  }
+
+  .table-empty-row {
+    text-align: center;
+    padding: 32px;
+    color: rgba(255, 255, 255, 0.4);
+    font-size: 13px;
+  }
+
+  /* Dual Cards Row */
+  .dual-cards-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+
+  @media (max-width: 900px) {
+    .dual-cards-row {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .half-panel {
+    min-height: 220px;
+  }
+
+  .brand-shares-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .share-category-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.8);
+    margin-bottom: 8px;
+  }
+
+  .split-progress-bar {
+    width: 100%;
+    height: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    display: flex;
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+
+  .split-progress-seg {
+    height: 100%;
+    transition: width 0.3s ease;
+  }
+
+  .split-legend-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .split-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+  }
+
+  .legend-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  .legend-label {
+    color: rgba(255, 255, 255, 0.6);
+  }
+
+  .legend-val {
+    font-weight: 700;
+    color: #FFFFFF;
+  }
+
+  /* Hardware Specs List */
+  .hardware-specs-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .hw-spec-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+    padding: 12px 16px;
+  }
+
+  .hw-spec-label {
+    font-size: 12.5px;
+    color: rgba(255, 255, 255, 0.65);
+  }
+
+  .hw-spec-value {
+    font-size: 14px;
+    font-weight: 700;
+    color: #FFFFFF;
+  }
+
+  .hw-spec-value.highlight {
+    color: #38bdf8;
+  }
+
+  /* Zero Results Grid */
+  .zero-results-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+  }
+
+  .zero-result-card {
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(245, 158, 11, 0.2);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .zero-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .zero-cat-tag {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.7);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  .zero-miss-count {
+    font-size: 11px;
+    font-weight: 700;
+    color: #fbbf24;
+  }
+
+  .zero-query-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #FFFFFF;
+    margin: 4px 0 2px;
+  }
+
+  .zero-query-sub {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.45);
+    margin: 0;
+  }
+
+  .btn-add-draft {
+    margin-top: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s ease;
+  }
+
+  .btn-add-draft:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #FFFFFF;
+    border-color: rgba(255, 255, 255, 0.25);
+  }
+
+  /* Table search filter input */
+  .table-search-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    padding: 6px 12px;
+  }
+
+  .input-search-icon {
+    color: rgba(255, 255, 255, 0.4);
+  }
+
+  .table-filter-input {
+    background: transparent;
+    border: none;
+    color: #FFFFFF;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+    width: 150px;
+  }
+
+  .table-filter-input::placeholder {
+    color: rgba(255, 255, 255, 0.35);
+  }
+
+  .query-keyword {
+    font-family: 'JetBrains Mono', Consolas, monospace;
+    font-weight: 600;
+    color: #38bdf8;
+  }
+
+  .hits-tag {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.7);
+  }
+
+  .date-cell {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.45);
+  }
+
+  /* Wishlist Grid */
+  .wishlist-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 16px;
+  }
+
+  .wishlist-card {
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .wishlist-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .wishlist-cat {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.55);
+    background: rgba(255, 255, 255, 0.06);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  .wishlist-counter {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #ec4899;
+  }
+
+  .wishlist-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #FFFFFF;
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .wishlist-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .wishlist-price {
+    font-weight: 700;
+    font-size: 13px;
+    color: #FFFFFF;
+  }
+`;
