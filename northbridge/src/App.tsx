@@ -5,7 +5,7 @@ import { useAuthViewModel } from './viewmodels/useAuthViewModel';
 import { useSavedItemsViewModel } from './viewmodels/useSavedItemsViewModel';
 import type { BuildReceiptData } from './models/BuildModel';
 import { decodeReceiptData } from './models/BuildModel';
-import { ReceiptCompletionModal } from './views/components/ReceiptCompletionModal';
+import { ReceiptView } from './views/ReceiptView';
 import { Topbar } from './views/components/Topbar';
 import { Footer } from './views/components/Footer';
 import { HomeView } from './views/HomeView';
@@ -177,31 +177,32 @@ function App() {
 
   return (
     <div className="app-container">
-      {!isAdminRoute && (
-        <Topbar
-          currentPage={navigationVM.currentPage}
-          navigateTo={navigationVM.navigateTo}
-          navigationItems={navigationVM.navigationItems}
+      {scannedReceipt ? (
+        <ReceiptView
+          receiptData={scannedReceipt}
           authVM={authVM}
-        />
-      )}
-      <main className="main-content">
-        {renderActiveView()}
-      </main>
-      {!isAdminRoute && <Footer navigateTo={navigationVM.navigateTo} />}
-
-      {/* Scanned QR Receipt Modal for mobile phone scans or shared direct links */}
-      {scannedReceipt && (
-        <ReceiptCompletionModal
-          isOpen={Boolean(scannedReceipt)}
           onClose={() => {
             setScannedReceipt(null);
             const url = new URL(window.location.href);
             url.searchParams.delete('receipt');
             window.history.replaceState({}, document.title, url.pathname);
           }}
-          receiptData={scannedReceipt}
         />
+      ) : (
+        <>
+          {!isAdminRoute && (
+            <Topbar
+              currentPage={navigationVM.currentPage}
+              navigateTo={navigationVM.navigateTo}
+              navigationItems={navigationVM.navigationItems}
+              authVM={authVM}
+            />
+          )}
+          <main className="main-content">
+            {renderActiveView()}
+          </main>
+          {!isAdminRoute && <Footer navigateTo={navigationVM.navigateTo} />}
+        </>
       )}
 
       <style>{`

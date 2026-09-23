@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import type { PageId } from '../models/NavigationModel';
 import bgImage from '../assets/main bg.png'; // place the provided background image here
+import heroDefaultImage from '../assets/hero.png';
+import { fetchSiteContent, getCachedSiteContent, type SiteContent } from '../lib/siteContentService';
 
 interface HomeViewProps {
   navigateTo: (page: PageId) => void;
@@ -43,6 +45,24 @@ const STEPS = [
 ];
 
 export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
+  const [heroImage, setHeroImage] = useState<string | null>(getCachedSiteContent().homeHeroImage);
+
+  useEffect(() => {
+    fetchSiteContent().then((c) => {
+      setHeroImage(c.homeHeroImage);
+    });
+
+    const handleUpdate = (e: Event) => {
+      const customEvent = e as CustomEvent<SiteContent>;
+      if (customEvent.detail) {
+        setHeroImage(customEvent.detail.homeHeroImage);
+      }
+    };
+
+    window.addEventListener('nb_site_content_updated', handleUpdate);
+    return () => window.removeEventListener('nb_site_content_updated', handleUpdate);
+  }, []);
+
   return (
     <div className="home-views">
       <section className="hero">
@@ -71,7 +91,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           </div>
         </div>
 
-        <div className="hero-visual" />
+        <div className="hero-visual">
+          <img
+            src={heroImage || heroDefaultImage}
+            alt="NorthBridge PC Build Visual"
+            className="hero-visual-img"
+          />
+        </div>
       </section>
 
       <section className="features">
@@ -138,6 +164,18 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           border-radius: 24px;
           background: linear-gradient(135deg, rgba(18, 0, 183, 0.1), rgba(94, 43, 79, 0.1));
           border: 1px solid rgba(255, 255, 255, 0.12);
+          overflow: hidden;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .hero-visual-img {
+          width: 100%;
+          height: 100%;
+          min-height: 450px;
+          object-fit: cover;
+          display: block;
         }
 
         .eyebrow {

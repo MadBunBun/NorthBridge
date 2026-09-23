@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import QRCode from 'qrcode';
 import type { BuildReceiptData, ReceiptItem } from '../../models/BuildModel';
 import { encodeReceiptData } from '../../models/BuildModel';
+import { createQrReceipt } from '../../lib/receiptService';
 import type { Category, Product } from '../../models/ProductModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { cleanPartName } from '../BuilderView';
@@ -81,11 +82,15 @@ export const BuildReceiptModal: React.FC<BuildReceiptModalProps> = ({
     };
   }, [receiptData, slots, totalPrice, useCase, authVM]);
 
-  // Generate QR code for mobile scanning
+  // Generate QR code for mobile scanning & register daily receipt
   useEffect(() => {
     if (!isOpen) return;
 
     try {
+      createQrReceipt(receipt, authVM?.user?.id).catch((err) => {
+        console.warn('Failed to register receipt in database:', err);
+      });
+
       const encoded = encodeReceiptData(receipt);
       const shareUrl = `${window.location.origin}${window.location.pathname}?receipt=${encoded}`;
 
@@ -102,7 +107,7 @@ export const BuildReceiptModal: React.FC<BuildReceiptModalProps> = ({
     } catch (err) {
       console.error('Error preparing QR share link:', err);
     }
-  }, [isOpen, receipt]);
+  }, [isOpen, receipt, authVM?.user?.id]);
 
   if (!isOpen) return null;
 
@@ -955,95 +960,82 @@ export const BuildReceiptModal: React.FC<BuildReceiptModalProps> = ({
           }
         }
 
-        /* PRINT STYLES FOR CRISP B&W PDF / PAPER */
+        /* PRINT STYLES: STRICTLY 1 CLEAN PAGE (FIXES 4 COPIES / PAGES BUG) */
         @media print {
-          body {
+          @page {
+            size: portrait;
+            margin: 8mm 10mm;
+          }
+
+          html, body {
+            height: auto !important;
+            overflow: visible !important;
             background: #ffffff !important;
             color: #000000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
           }
 
-          body * {
-            visibility: hidden;
-          }
-
-          #printable-receipt, #printable-receipt * {
-            visibility: visible;
+          .receipt-no-print,
+          .topbar-root,
+          footer,
+          .receipt-control-bar,
+          .receipt-modal-backdrop,
+          .receipt-modal-container {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            min-height: auto !important;
+            position: static !important;
           }
 
           #printable-receipt {
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 100%;
+            position: static !important;
+            width: 100% !important;
+            max-width: 100% !important;
             background: #ffffff !important;
             color: #000000 !important;
-            border: 1px solid #cccccc !important;
+            border: 1px solid #cbd5e1 !important;
             border-radius: 0 !important;
             box-shadow: none !important;
-            padding: 24px !important;
+            padding: 16px 20px !important;
             margin: 0 !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
           }
 
-          .receipt-no-print {
-            display: none !important;
+          .receipt-header,
+          .receipt-table-wrapper,
+          .receipt-totals-card,
+          .receipt-footer {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+
+          .receipt-table th {
+            background: #f1f5f9 !important;
+            color: #334155 !important;
+            border-bottom: 2px solid #cbd5e1 !important;
+          }
+
+          .receipt-table td {
+            border-bottom: 1px solid #f1f5f9 !important;
+            padding: 6px 8px !important;
           }
 
           .receipt-store-title {
             color: #000000 !important;
           }
 
-          .receipt-store-subtitle, .info-label, .meta-label, .receipt-store-address, .item-specs, .td-price {
-            color: #444444 !important;
-          }
-
-          .item-name, .info-value, .meta-val, .td-amount {
-            color: #000000 !important;
-          }
-
-          .receipt-meta-box, .info-block, .receipt-table-wrapper, .receipt-qr-card, .receipt-totals-card {
-            background: #fafafa !important;
-            border-color: #dddddd !important;
-          }
-
-          .receipt-table th {
-            background: #f0f0f0 !important;
-            color: #000000 !important;
-            border-bottom-color: #cccccc !important;
-          }
-
-          .receipt-table td {
-            border-bottom-color: #eeeeee !important;
-          }
-
-          .item-cat-badge {
-            background: #eef2ff !important;
-            color: #3730a3 !important;
-            border-color: #c7d2fe !important;
-          }
-
           .grand-total-val {
             color: #047857 !important;
-          }
-
-          .receipt-footer {
-            border-top-color: #cccccc !important;
-          }
-
-          .footer-highlight {
-            color: #000000 !important;
-          }
-
-          .footer-disclaimer {
-            color: #555555 !important;
           }
 
           .stamp-box {
             border-color: #047857 !important;
             background: #f0fdf4 !important;
-          }
-
-          .stamp-text {
-            color: #047857 !important;
           }
         }
       `}</style>
