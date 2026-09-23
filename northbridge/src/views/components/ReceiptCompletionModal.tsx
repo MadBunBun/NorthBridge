@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import type { BuildReceiptData, ReceiptItem } from '../../models/BuildModel';
 import { encodeReceiptData } from '../../models/BuildModel';
+import { createQrReceipt } from '../../lib/receiptService';
 import type { Category, Product } from '../../models/ProductModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { cleanPartName } from '../BuilderView';
@@ -91,11 +92,16 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
     };
   }, [receiptData, activeParts, totalPrice, authorName, useCase, authVM]);
 
-  // Generate QR Code data URL
+  // Generate QR Code data URL & register daily valid receipt
   useEffect(() => {
     if (!isOpen) return;
 
     try {
+      // Register in database & cache with 1-day expiration rule
+      createQrReceipt(receipt, authVM?.user?.id).catch((err) => {
+        console.warn('Failed to register receipt in database:', err);
+      });
+
       const encoded = encodeReceiptData(receipt);
       const shareUrl = `${window.location.origin}${window.location.pathname}?receipt=${encoded}`;
 
@@ -112,7 +118,7 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
     } catch (err) {
       console.error('Failed to encode receipt link:', err);
     }
-  }, [isOpen, receipt]);
+  }, [isOpen, receipt, authVM?.user?.id]);
 
   if (!isOpen) return null;
 
@@ -170,6 +176,28 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
         </div>
 
         <div className="tab-content receipt-tab-view">
+          {/* 1-Day Validity Explanation Banner */}
+          <div className="validity-callout-banner receipt-no-print">
+            <div className="validity-icon-box">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
+            </div>
+            <div className="validity-content">
+              <div className="validity-header-row">
+                <span className="validity-title">VALID FOR TODAY ONLY</span>
+                <span className="validity-badge">Expires 11:59 PM Today</span>
+              </div>
+              <p className="validity-text">
+                This QR receipt is active exclusively until 11:59 PM today ({receipt.date.split(',')[0] || 'today'}).
+                Present this QR code or bring the printed document to our NorthBridge Gilmore IT checkout counter for immediate
+                parts reservation, inspection, and counter assembly. Unclaimed receipts expire at midnight to ensure live stock
+                and pricing accuracy.
+              </p>
+            </div>
+          </div>
+
           {/* Combined Redeem In-Store + QR panel */}
           <div className="redeem-instore-banner receipt-no-print">
             <div className="redeem-body">
@@ -810,78 +838,135 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
           }
         }
 
-        /* Print styles */
+        /* Validity Callout Banner */
+        .validity-callout-banner {
+          display: flex;
+          align-items: flex-start;
+          gap: 14px;
+          background: rgba(245, 158, 11, 0.08);
+          border: 1px solid rgba(245, 158, 11, 0.28);
+          border-radius: 12px;
+          padding: 14px 18px;
+          margin-bottom: 12px;
+          box-sizing: border-box;
+        }
+
+        .validity-icon-box {
+          color: #fbbf24;
+          margin-top: 2px;
+          flex-shrink: 0;
+        }
+
+        .validity-content {
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+          flex: 1;
+        }
+
+        .validity-header-row {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+
+        .validity-title {
+          font-size: 11px;
+          font-weight: 800;
+          letter-spacing: 0.08em;
+          color: #fbbf24;
+        }
+
+        .validity-badge {
+          font-size: 10px;
+          font-weight: 700;
+          font-family: 'JetBrains Mono', monospace;
+          background: rgba(245, 158, 11, 0.18);
+          color: #fde68a;
+          padding: 2px 8px;
+          border-radius: 4px;
+          border: 1px solid rgba(245, 158, 11, 0.35);
+        }
+
+        .validity-text {
+          font-size: 12px;
+          color: rgba(255, 255, 255, 0.85);
+          line-height: 1.45;
+          margin: 0;
+        }
+
+        /* Print styles: strictly 1 clean page */
         @media print {
-          body {
+          @page {
+            size: portrait;
+            margin: 8mm 10mm;
+          }
+
+          html, body {
+            height: auto !important;
+            overflow: visible !important;
             background: #ffffff !important;
             color: #000000 !important;
+            margin: 0 !important;
+            padding: 0 !important;
           }
 
-          body * {
-            visibility: hidden;
-          }
-
-          #printable-receipt, #printable-receipt * {
-            visibility: visible;
+          /* Hide outer app components and modal controls */
+          .receipt-no-print,
+          .topbar-root,
+          footer,
+          .modal-top-bar,
+          .completion-modal-backdrop,
+          .completion-modal-card {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            min-height: auto !important;
+            position: static !important;
           }
 
           #printable-receipt {
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 100%;
+            position: static !important;
+            width: 100% !important;
+            max-width: 100% !important;
             background: #ffffff !important;
             color: #000000 !important;
-            border: 1px solid #cccccc !important;
+            border: 1px solid #cbd5e1 !important;
             border-radius: 0 !important;
             box-shadow: none !important;
-            padding: 24px !important;
+            padding: 16px 20px !important;
             margin: 0 !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
           }
 
-          .receipt-no-print {
-            display: none !important;
+          .receipt-header,
+          .receipt-table-wrapper,
+          .receipt-totals-card,
+          .receipt-footer {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+
+          .receipt-table th {
+            background: #f1f5f9 !important;
+            color: #334155 !important;
+            border-bottom: 2px solid #cbd5e1 !important;
+          }
+
+          .receipt-table td {
+            border-bottom: 1px solid #f1f5f9 !important;
+            padding: 6px 8px !important;
           }
 
           .receipt-store-title {
             color: #000000 !important;
           }
 
-          .receipt-store-address, .info-label, .meta-label, .item-specs, .td-price {
-            color: #444444 !important;
-          }
-
-          .item-name, .info-value, .meta-val, .td-amount {
-            color: #000000 !important;
-          }
-
-          .info-block, .receipt-table-wrapper, .receipt-totals-card {
-            background: #fafafa !important;
-            border-color: #dddddd !important;
-          }
-
-          .receipt-table th {
-            background: #f0f0f0 !important;
-            color: #000000 !important;
-            border-bottom-color: #cccccc !important;
-          }
-
-          .receipt-table td {
-            border-bottom-color: #eeeeee !important;
-          }
-
-          .item-cat-badge {
-            background: #eef2ff !important;
-            color: #3730a3 !important;
-            border-color: #c7d2fe !important;
-          }
-
           .grand-total-val {
             color: #047857 !important;
-          }
-
-          .receipt-footer {
-            border-top-color: #cccccc !important;
           }
 
           .stamp-box {

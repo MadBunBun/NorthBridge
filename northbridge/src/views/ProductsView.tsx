@@ -5,6 +5,7 @@ import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import { useProductsViewModel } from '../viewmodels/useProductsViewModel';
 import { logSearchQuery } from '../lib/analyticsService';
+import { fetchSiteContent, getCachedSiteContent, type SiteContent } from '../lib/siteContentService';
 import bgImage from '../assets/main bg.png';
 import bookmarkIcon from '../assets/bookmark.svg';
 
@@ -62,10 +63,27 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
   const productsVM = useProductsViewModel();
   const [sortAsc, setSortAsc] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [bannerImage, setBannerImage] = useState<string | null>(getCachedSiteContent().productsBannerImage);
 
   const filteredProducts = [...productsVM.products].sort((a, b) =>
     sortAsc ? a.price - b.price : b.price - a.price
   );
+
+  useEffect(() => {
+    fetchSiteContent().then((c) => {
+      setBannerImage(c.productsBannerImage);
+    });
+
+    const handleUpdate = (e: Event) => {
+      const customEvent = e as CustomEvent<SiteContent>;
+      if (customEvent.detail) {
+        setBannerImage(customEvent.detail.productsBannerImage);
+      }
+    };
+
+    window.addEventListener('nb_site_content_updated', handleUpdate);
+    return () => window.removeEventListener('nb_site_content_updated', handleUpdate);
+  }, []);
 
   useEffect(() => {
     if (productsVM.searchQuery.trim().length >= 2) {
@@ -104,7 +122,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
         <p className="page-desc">Every part in the NorthBridge catalog, with live stock and pricing.</p>
       </section>
 
-      <div className="products-hero-image" />
+      <div
+        className="products-hero-image"
+        style={
+          bannerImage
+            ? { backgroundImage: `url(${bannerImage})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+            : undefined
+        }
+      />
 
       <div className="category-row">
         {productsVM.categories.map((category) => (

@@ -583,6 +583,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
               <button
                 type="button"
                 className="ready-action-btn"
+                title="Generates an authentic in-store QR receipt valid exclusively for today"
                 onClick={() =>
                   requireAuth(() => {
                     setCompletionModalTab('receipt');
@@ -597,6 +598,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                   <rect x="3" y="14" width="7" height="7" />
                 </svg>
                 <span>Generate QR Receipt</span>
+                <span className="btn-valid-pill">Valid Today</span>
               </button>
               </div>
 
@@ -1284,6 +1286,19 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
           background: rgba(255, 255, 255, 0.1);
           border-color: rgba(255, 255, 255, 0.3);
           transform: translateY(-1px);
+        }
+
+        .btn-valid-pill {
+          font-size: 10px;
+          font-weight: 700;
+          color: #fbbf24;
+          background: rgba(245, 158, 11, 0.15);
+          border: 1px solid rgba(245, 158, 11, 0.35);
+          padding: 2px 7px;
+          border-radius: 999px;
+          letter-spacing: 0.04em;
+          text-transform: uppercase;
+          margin-left: 4px;
         }
 
         .ready-action-btn-highlight {
