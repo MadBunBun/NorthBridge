@@ -275,6 +275,82 @@ function App() {
           flex: 1;
           width: 100%;
         }
+
+        @media print {
+          @page {
+            size: portrait;
+            margin: 6mm 10mm;
+          }
+
+          html, body, #root, .app-container {
+            background: #ffffff !important;
+            color: #000000 !important;
+            height: auto !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: visible !important;
+          }
+
+          /* Hide all general webpage chrome */
+          .topbar,
+          .site-footer,
+          .builder-layout,
+          .hero,
+          .features,
+          .how-it-works,
+          .products-head,
+          .products-hero-image,
+          .category-row,
+          .toolbar-row,
+          .products-grid,
+          .receipt-no-print,
+          .modal-top-bar,
+          .validity-callout-banner,
+          .redeem-instore-banner,
+          .receipt-top-bar,
+          .receipt-validity-banner,
+          .admin-action-bar {
+            display: none !important;
+          }
+
+          .completion-modal-backdrop,
+          .receipt-modal-backdrop {
+            position: static !important;
+            background: transparent !important;
+            backdrop-filter: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            overflow: visible !important;
+            display: block !important;
+          }
+
+          .completion-modal-card,
+          .receipt-modal-container {
+            background: #ffffff !important;
+            border: none !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            color: #000000 !important;
+            display: block !important;
+          }
+
+          #printable-receipt {
+            position: static !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            background: #ffffff !important;
+            color: #000000 !important;
+            border: 1px solid #cbd5e1 !important;
+            padding: 16px 20px !important;
+            margin: 0 !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+        }
       `}</style>
     </div>
   );

@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import type { BuildReceiptData, ReceiptItem } from '../../models/BuildModel';
 import { encodeReceiptData } from '../../models/BuildModel';
 import { createQrReceipt } from '../../lib/receiptService';
+import { printBuildReceipt } from '../../lib/receiptPrintHelper';
 import type { Category, Product } from '../../models/ProductModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { cleanPartName } from '../BuilderView';
@@ -112,7 +113,7 @@ export const BuildReceiptModal: React.FC<BuildReceiptModalProps> = ({
   if (!isOpen) return null;
 
   const handlePrint = () => {
-    window.print();
+    printBuildReceipt(receipt);
   };
 
   const handleCopyLink = () => {

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import type { BuildReceiptData } from '../models/BuildModel';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import { getQrReceipt, markReceiptScanned, isReceiptExpired, type ReceiptRecord } from '../lib/receiptService';
+import { printBuildReceipt } from '../lib/receiptPrintHelper';
 import logo from '../assets/logo.svg';
 
 interface ReceiptViewProps {
@@ -92,7 +93,7 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({
   }, [receiptData.receiptNumber]);
 
   const handlePrint = () => {
-    window.print();
+    printBuildReceipt(receiptData);
   };
 
   const handleCopyLink = () => {
