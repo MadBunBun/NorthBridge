@@ -582,7 +582,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
 
         .modal-image {
           width: 100%;
-          aspect-ratio: 16 / 11;
+          aspect-ratio: 16 / 9;
           border-radius: 14px;
           background: #3A3A42;
           margin-bottom: 20px;
