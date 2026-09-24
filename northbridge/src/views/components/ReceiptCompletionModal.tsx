@@ -92,16 +92,11 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
     };
   }, [receiptData, activeParts, totalPrice, authorName, useCase, authVM]);
 
-  // Generate QR Code data URL & register daily valid receipt
+  // Generate QR Code data URL preview purely on client
   useEffect(() => {
     if (!isOpen) return;
 
     try {
-      // Register in database & cache with 1-day expiration rule
-      createQrReceipt(receipt, authVM?.user?.id).catch((err) => {
-        console.warn('Failed to register receipt in database:', err);
-      });
-
       const receiptUrl = `${window.location.origin}${window.location.pathname}?receipt=${receipt.receiptNumber}`;
 
       QRCode.toDataURL(receiptUrl, {
@@ -117,12 +112,17 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
     } catch (err) {
       console.error('Failed to encode receipt link:', err);
     }
-  }, [isOpen, receipt, authVM?.user?.id]);
+  }, [isOpen, receipt]);
 
   if (!isOpen) return null;
 
   // Handlers
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    try {
+      await createQrReceipt(receipt, authVM?.user?.id);
+    } catch (err) {
+      console.warn('Failed to register receipt on print:', err);
+    }
     printBuildReceipt(receipt);
   };
 
@@ -138,8 +138,14 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
     }
   };
 
-  const handleDownloadQr = () => {
+  const handleDownloadQr = async () => {
     if (!qrDataUrl) return;
+    try {
+      // Register in database & cache with 3-hour expiration rule upon download
+      await createQrReceipt(receipt, authVM?.user?.id);
+    } catch (err) {
+      console.warn('Failed to register receipt on download:', err);
+    }
     const link = document.createElement('a');
     link.href = qrDataUrl;
     link.download = `NorthBridge-${receipt.receiptNumber}-QR.png`;
@@ -174,7 +180,7 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
         </div>
 
         <div className="tab-content receipt-tab-view">
-          {/* 1-Day Validity Explanation Banner */}
+          {/* 3-Hour Validity Explanation Banner */}
           <div className="validity-callout-banner receipt-no-print">
             <div className="validity-icon-box">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -184,13 +190,13 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
             </div>
             <div className="validity-content">
               <div className="validity-header-row">
-                <span className="validity-title">VALID FOR TODAY ONLY</span>
-                <span className="validity-badge">Expires 11:59 PM Today</span>
+                <span className="validity-title">VALID FOR 3 HOURS</span>
+                <span className="validity-badge">Expires in 3 Hours</span>
               </div>
               <p className="validity-text">
-                This QR receipt is active exclusively until 11:59 PM today ({receipt.date.split(',')[0] || 'today'}).
+                This QR receipt remains valid for 3 hours once downloaded or printed.
                 Present this QR code or bring the printed document to our NorthBridge Gilmore IT checkout counter for immediate
-                parts reservation, inspection, and counter assembly. Unclaimed receipts expire at midnight to ensure live stock
+                parts reservation, inspection, and counter assembly. Receipts expire after 3 hours to guarantee live stock
                 and pricing accuracy.
               </p>
             </div>

@@ -4,7 +4,7 @@ import type { Product, Category } from '../models/ProductModel';
 import { PART_CATEGORIES } from '../models/ProductModel';
 import { fetchCatalog } from '../shared/catalog';
 import { backtrackSearch, fetchPortsForDomains, pairCompatible, pruneDomains, solveHybridBuild, type Assignment, type Domains } from '../shared/constraintSolver';
-import type { PortsByPart } from '../shared/compatibility';
+import { hasIntegratedGraphics, type PortsByPart } from '../shared/compatibility';
 import { estimatePerformanceScore } from '../shared/performanceScore';
 import { explainComponentChoice, explainAlternativeTradeoff, explainFullBuild, type BuilderExplanationResponse } from '../lib/geminiService';
 import {
@@ -242,12 +242,30 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
       (u) => u.name.toLowerCase() === useCase.toLowerCase()
     ) || filterConfig.useCases[0];
 
+    const isOfficeOrGpuLess =
+      selectedUseCase.id === 'uc-office' ||
+      selectedUseCase.name.toLowerCase() === 'office' ||
+      selectedUseCase.gpuWeight === 0;
+
+    // For Office / 0% GPU builds:
+    // 1. Require CPU to have integrated graphics (iGPU) so system can display video without discrete GPU
+    // 2. Bypass discrete GPU search (0% budget to GPU) unless the user explicitly locked a GPU
+    if (isOfficeOrGpuLess) {
+      const igpuCpus = (domains['CPU'] ?? []).filter(hasIntegratedGraphics);
+      if (igpuCpus.length > 0) {
+        domains['CPU'] = igpuCpus;
+      }
+      if (!anchors['GPU']) {
+        domains['GPU'] = [];
+      }
+    }
+
     const objective = (assignment: Assignment) => {
       if (selectedUseCase) {
         return evaluateUseCaseEquation(selectedUseCase, assignment, budget);
       }
       const cpuScore = assignment.CPU?.benchmarkScore ?? 25;
-      const gpuScore = assignment.GPU?.benchmarkScore ?? 20;
+      const gpuScore = assignment.GPU?.benchmarkScore ?? (isOfficeOrGpuLess ? 0 : 20);
       return estimatePerformanceScore(cpuScore, gpuScore);
     };
 
@@ -271,6 +289,11 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     CATEGORIES.forEach((cat) => {
       // Keep anchored component completely untouched
       if (anchors[cat]) {
+        return;
+      }
+      if (cat === 'GPU' && isOfficeOrGpuLess && !anchors['GPU']) {
+        next['GPU'] = { chosen: null, alternatives: [], source: 'ai' };
+        syncToBuilder('GPU', null);
         return;
       }
       const chosen = result.assignment?.[cat] ?? null;
@@ -583,7 +606,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
               <button
                 type="button"
                 className="ready-action-btn"
-                title="Generates an authentic in-store QR receipt valid exclusively for today"
+                title="Generates an authentic in-store QR receipt valid exclusively for 3 hours"
                 onClick={() =>
                   requireAuth(() => {
                     setCompletionModalTab('receipt');
@@ -598,7 +621,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                   <rect x="3" y="14" width="7" height="7" />
                 </svg>
                 <span>Generate QR Receipt</span>
-                <span className="btn-valid-pill">Valid Today</span>
+                <span className="btn-valid-pill">Valid (3h)</span>
               </button>
               </div>
 
@@ -824,8 +847,25 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                     onChange={(e) => handlePartTyping(cat, e.target.value)}
                     onBlur={() => setTimeout(() => setOpenSuggestFor((prev) => (prev === cat ? null : prev)), 120)}
                   />
-                  {openSuggestFor === cat && suggestions.length > 0 && (
+                  {openSuggestFor === cat && (suggestions.length > 0 || cat === 'GPU') && (
                     <div className="part-suggestions">
+                      {cat === 'GPU' && (
+                        <div
+                          className="suggestion-item suggestion-item-none"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleManualPick('GPU', '');
+                            setOpenSuggestFor(null);
+                          }}
+                        >
+                          <span className="suggestion-name">
+                            {slots.CPU.chosen && hasIntegratedGraphics(slots.CPU.chosen)
+                              ? 'None (Use CPU Integrated Graphics)'
+                              : 'None (No Discrete GPU)'}
+                          </span>
+                          <span className="suggestion-price">₱0</span>
+                        </div>
+                      )}
                       {suggestions.map((p) => (
                         <div
                           key={p.id}
@@ -888,6 +928,18 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                           </svg>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="clear-part-btn"
+                        onClick={() => handleManualPick(cat, '')}
+                        title={`Remove ${cat}`}
+                        aria-label={`Remove ${cat}`}
+                      >
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                          <line x1="18" y1="6" x2="6" y2="18"></line>
+                          <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                      </button>
                     </div>
 
                     {openExplain[explainKey] && (
@@ -958,6 +1010,36 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                       </>
                     )}
                   </>
+                )}
+
+                {!chosen && cat === 'GPU' && slots.CPU.chosen && (
+                  <div className={`igpu-status-banner ${hasIntegratedGraphics(slots.CPU.chosen) ? 'active' : 'warning'}`}>
+                    <div className="igpu-status-icon">
+                      {hasIntegratedGraphics(slots.CPU.chosen) ? (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                      ) : (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="12" cy="12" r="10"></circle>
+                          <line x1="12" y1="8" x2="12" y2="12"></line>
+                          <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                        </svg>
+                      )}
+                    </div>
+                    <div className="igpu-status-text">
+                      <strong>
+                        {hasIntegratedGraphics(slots.CPU.chosen)
+                          ? 'Integrated Graphics Active'
+                          : 'Discrete GPU Required'}
+                      </strong>
+                      <span>
+                        {hasIntegratedGraphics(slots.CPU.chosen)
+                          ? `Using integrated display output from ${cleanPartName(slots.CPU.chosen.name, slots.CPU.chosen.brand)}. Discrete GPU not needed for this build.`
+                          : `${cleanPartName(slots.CPU.chosen.name, slots.CPU.chosen.brand)} does not have integrated graphics. A discrete GPU is required for video output.`}
+                      </span>
+                    </div>
+                  </div>
                 )}
               </div>
             );
@@ -1685,6 +1767,80 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
           border-color: #8ca0ff;
           color: #8ca0ff;
           box-shadow: 0 0 10px rgba(140, 160, 255, 0.3);
+        }
+
+        .clear-part-btn {
+          width: 28px;
+          height: 28px;
+          border-radius: 50%;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          background: rgba(255, 255, 255, 0.05);
+          color: rgba(255, 255, 255, 0.6);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          flex-shrink: 0;
+          transition: all 0.15s ease;
+        }
+
+        .clear-part-btn:hover {
+          background: rgba(239, 68, 68, 0.18);
+          border-color: rgba(239, 68, 68, 0.45);
+          color: #f87171;
+        }
+
+        .suggestion-item-none {
+          background: rgba(255, 255, 255, 0.03);
+          border-bottom: 1px dashed rgba(255, 255, 255, 0.15);
+          color: #93c5fd;
+        }
+
+        .suggestion-item-none:hover {
+          background: rgba(147, 197, 253, 0.1);
+        }
+
+        .igpu-status-banner {
+          display: flex;
+          align-items: flex-start;
+          gap: 12px;
+          margin-top: 14px;
+          padding: 12px 16px;
+          border-radius: 10px;
+        }
+
+        .igpu-status-banner.active {
+          background: rgba(16, 185, 129, 0.08);
+          border: 1px solid rgba(16, 185, 129, 0.28);
+          color: #a7f3d0;
+        }
+
+        .igpu-status-banner.warning {
+          background: rgba(239, 68, 68, 0.08);
+          border: 1px solid rgba(239, 68, 68, 0.28);
+          color: #fca5a5;
+        }
+
+        .igpu-status-icon {
+          flex-shrink: 0;
+          margin-top: 2px;
+        }
+
+        .igpu-status-text {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          font-size: 13px;
+          line-height: 1.4;
+        }
+
+        .igpu-status-text strong {
+          font-size: 13px;
+          font-weight: 600;
+        }
+
+        .igpu-status-text span {
+          opacity: 0.88;
         }
 
         .anchor-warning {

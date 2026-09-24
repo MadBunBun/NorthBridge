@@ -287,7 +287,7 @@ export function printBuildReceipt(receipt: BuildReceiptData): void {
               </div>
               <div class="meta-row">
                 <span class="meta-label">Validity:</span>
-                <span class="meta-val" style="color:#b45309;">Valid until 11:59 PM today</span>
+                <span class="meta-val" style="color:#b45309;">Valid for 3 hours from issuance</span>
               </div>
             </div>
           </div>

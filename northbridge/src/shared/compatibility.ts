@@ -165,3 +165,54 @@ export function applicableConstraints(
   }
   return result;
 }
+
+/**
+ * Detects whether a CPU has integrated graphics (iGPU) based on
+ * explicit spec attributes or industry naming conventions (Intel / AMD).
+ */
+export function hasIntegratedGraphics(cpu: Product | null | undefined): boolean {
+  if (!cpu || cpu.category !== 'CPU') return false;
+
+  // 1. Check explicit specifications map
+  if (cpu.specs) {
+    for (const [key, value] of Object.entries(cpu.specs)) {
+      if (/integrated\s*graphics|igpu|graphics/i.test(key)) {
+        const v = value.trim().toLowerCase();
+        if (/^(no|none|false|discrete\s*gpu|n\/?a)/i.test(v)) return false;
+        if (/^(yes|intel|radeon|vega|uhd|iris|arc|m\d|apple)/i.test(v)) return true;
+      }
+    }
+  }
+
+  const name = cpu.name.toUpperCase();
+
+  // 2. AMD Ryzen naming rules:
+  // - AMD G-series / GE-series APUs (e.g., 5600G, 5700G, 8500G, 8600G, 8700G, 3200G, 3400G, 4600G, Athlon 3000G)
+  if (/RYZEN\s*[3579]?\s*\d{4}G[E]?\b/i.test(name) || /ATHLON\s*\d{3,4}G[E]?\b/i.test(name)) {
+    return true;
+  }
+  // - AMD Ryzen 7000 / 9000 series on AM5 (7600, 7600X, 7700X, 7800X3D, 7900X, 7950X, 9600X, 9700X, 9950X)
+  //   Almost all have built-in RDNA2 display output, EXCEPT the 'F' suffix (7500F).
+  if (/RYZEN\s*[3579]?\s*[79]\d{3}F\b/i.test(name)) {
+    return false;
+  }
+  if (/RYZEN\s*[3579]?\s*[79]\d{3}/i.test(name)) {
+    return true;
+  }
+  // - Older AM4 Ryzen (Ryzen 1000, 2000, 3000, 5000 non-G, Threadripper) lack integrated graphics
+  if (/RYZEN/i.test(name)) {
+    return false;
+  }
+
+  // 3. Intel Core naming rules:
+  // - 'F' or 'KF' suffix requires a discrete GPU (e.g. 12400F, 13400F, 13600KF, 14700KF)
+  if (/\bI[3579][\s-]?\d{4,5}K?F\b/i.test(name) || /\b\d{4,5}K?F\b/i.test(name)) {
+    return false;
+  }
+  // - Standard Core i3 / i5 / i7 / i9, Core Ultra, Pentium Gold, Celeron have integrated Intel UHD / Iris / Arc
+  if (/\bI[3579][\s-]?\d{4,5}/i.test(name) || /CORE\s*ULTRA/i.test(name) || /PENTIUM/i.test(name) || /CELERON/i.test(name)) {
+    return true;
+  }
+
+  return false;
+}

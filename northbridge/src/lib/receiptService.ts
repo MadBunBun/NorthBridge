@@ -50,6 +50,16 @@ export interface PartAnalyticsResult {
 
 const STORAGE_KEY = 'nb_qr_receipts_store';
 
+export const QR_EXPIRATION_HOURS = 3;
+
+/**
+ * Calculates ISO string for exactly 3 hours from the specified date/time.
+ */
+export function getThreeHoursExpiryISO(date: Date = new Date()): string {
+  const expires = new Date(date.getTime() + QR_EXPIRATION_HOURS * 60 * 60 * 1000);
+  return expires.toISOString();
+}
+
 /**
  * Calculates ISO string for 23:59:59.999 of the specified date (local time).
  */
@@ -72,7 +82,6 @@ export function isReceiptExpired(expiresAt: string): boolean {
  */
 function getInitialMockReceipts(): ReceiptRecord[] {
   const now = new Date();
-  const todayEnd = getEndOfDayISO(now);
 
   const d1 = new Date(now.getTime() - 2 * 60 * 60 * 1000); // 2 hours ago
   const d2 = new Date(now.getTime() - 4 * 60 * 60 * 1000); // 4 hours ago
@@ -89,7 +98,7 @@ function getInitialMockReceipts(): ReceiptRecord[] {
       totalPrice: 84500,
       status: 'pending',
       createdAt: d1.toISOString(),
-      expiresAt: todayEnd,
+      expiresAt: getThreeHoursExpiryISO(d1),
       items: [
         { category: 'CPU', name: 'AMD Ryzen 5 7600X', specs: '6 Cores · 4.7 GHz', price: 13500 },
         { category: 'GPU', name: 'NVIDIA GeForce RTX 4070 SUPER', specs: '12GB GDDR6X', price: 38900 },
@@ -110,7 +119,7 @@ function getInitialMockReceipts(): ReceiptRecord[] {
       totalPrice: 112400,
       status: 'scanned',
       createdAt: d2.toISOString(),
-      expiresAt: todayEnd,
+      expiresAt: getThreeHoursExpiryISO(d2),
       scannedAt: d1.toISOString(),
       scannedBy: 'admin-gilmore-01',
       scannedByName: 'Admin Gilmore Counter',
@@ -132,7 +141,7 @@ function getInitialMockReceipts(): ReceiptRecord[] {
       totalPrice: 142000,
       status: 'scanned',
       createdAt: dYesterday.toISOString(),
-      expiresAt: getEndOfDayISO(dYesterday),
+      expiresAt: getThreeHoursExpiryISO(dYesterday),
       scannedAt: dYesterday.toISOString(),
       scannedBy: 'admin-gilmore-01',
       scannedByName: 'Admin Gilmore Counter',
@@ -178,14 +187,15 @@ function setLocalReceipts(receipts: ReceiptRecord[]): void {
 }
 
 /**
- * Creates and registers a new QR receipt.
- * Automatically enforces 1-day expiration (23:59:59.999 local time).
+ * Creates and registers a new QR receipt upon user download/action.
+ * Automatically enforces 3-hour expiration from issuance.
  */
 export async function createQrReceipt(
   receiptData: BuildReceiptData,
   userId?: string | null
 ): Promise<ReceiptRecord> {
-  const expiresAt = getEndOfDayISO(new Date());
+  const now = new Date();
+  const expiresAt = getThreeHoursExpiryISO(now);
 
   const newRecord: ReceiptRecord = {
     id: `rec-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -197,7 +207,7 @@ export async function createQrReceipt(
     items: receiptData.items || [],
     totalPrice: receiptData.totalPrice || 0,
     status: 'pending',
-    createdAt: new Date().toISOString(),
+    createdAt: now.toISOString(),
     expiresAt,
     scannedAt: null,
     scannedBy: null,
@@ -425,7 +435,7 @@ export async function markReceiptScanned(
   if (existing.status === 'expired' || isReceiptExpired(existing.expiresAt)) {
     return {
       success: false,
-      error: 'This QR receipt has expired. Receipts are valid only on the date of issuance.',
+      error: 'This QR receipt has expired. Receipts are valid for 3 hours from issuance.',
       record: existing,
     };
   }
