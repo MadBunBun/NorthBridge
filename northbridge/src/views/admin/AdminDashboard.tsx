@@ -2,7 +2,10 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import jsQR from 'jsqr';
 import type { PageId } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
+import type { BuildReceiptData } from '../../models/BuildModel';
 import { decodeReceiptData } from '../../models/BuildModel';
+import { printBuildReceipt } from '../../lib/receiptPrintHelper';
+import { BuildReceiptModal } from '../components/BuildReceiptModal';
 import {
   getPendingReceipts,
   getScannedReceipts,
@@ -95,6 +98,28 @@ const ImageIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16,
   </svg>
 );
 
+const EyeIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+const DownloadIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="7 10 12 15 17 10" />
+    <line x1="12" y1="15" x2="12" y2="3" />
+  </svg>
+);
+
+const XIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <line x1="18" y1="6" x2="6" y2="18" />
+    <line x1="6" y1="6" x2="18" y2="18" />
+  </svg>
+);
+
 const formatPeso = (val: number): string => `₱${Math.round(val).toLocaleString('en-US')}`;
 
 const TODAY_LABEL = new Date().toLocaleDateString('en-US', {
@@ -126,6 +151,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
   const [isScanningAction, setIsScanningAction] = useState(false);
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'warning' | 'error' } | null>(null);
 
+  const showNotification = useCallback((message: string, type: 'success' | 'warning' | 'error' = 'success') => {
+    setNotification({ message, type });
+    setTimeout(() => setNotification(null), 4000);
+  }, []);
+
+  // State: Viewing full receipt modal for scanned QR
+  const [viewingReceipt, setViewingReceipt] = useState<BuildReceiptData | null>(null);
+
+  // Helper to convert ReceiptRecord to BuildReceiptData
+  const buildReceiptFromRecord = useCallback((record: ReceiptRecord): BuildReceiptData => {
+    return {
+      receiptNumber: record.receiptNumber,
+      date: new Date(record.createdAt).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      customerName: record.customerName,
+      customerEmail: record.customerEmail || undefined,
+      useCase: record.useCase,
+      items: record.items || [],
+      totalPrice: record.totalPrice,
+    };
+  }, []);
+
+  const handleViewScannedReceipt = useCallback((record: ReceiptRecord) => {
+    setViewingReceipt(buildReceiptFromRecord(record));
+  }, [buildReceiptFromRecord]);
+
+  const handleDownloadScannedReceipt = useCallback((record: ReceiptRecord) => {
+    const data = buildReceiptFromRecord(record);
+    printBuildReceipt(data);
+    showNotification(`Receipt PDF dialog opened for ${record.receiptNumber}.`, 'success');
+  }, [buildReceiptFromRecord, showNotification]);
+
   // State: Site Content Customization
   const [, setSiteContent] = useState<SiteContent>({ homeHeroImage: null, productsBannerImage: null });
   const [homeHeroInput, setHomeHeroInput] = useState('');
@@ -141,11 +203,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
     (authVM.user?.user_metadata?.first_name as string | undefined) ||
     authVM.user?.email?.split('@')[0] ||
     'Gilmore Counter Admin';
-
-  const showNotification = useCallback((message: string, type: 'success' | 'warning' | 'error' = 'success') => {
-    setNotification({ message, type });
-    setTimeout(() => setNotification(null), 4000);
-  }, []);
 
   // Data Loading
   const loadDashboardData = useCallback(async () => {
@@ -673,44 +730,87 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
                   <span className="error-title">Verification Issue</span>
                   <p className="error-desc">{scannedResult.error}</p>
                 </div>
+                <button
+                  type="button"
+                  className="btn-dismiss-scan"
+                  onClick={() => setScannedResult(null)}
+                  title="Dismiss error"
+                  aria-label="Dismiss error"
+                >
+                  <XIcon size={16} />
+                </button>
               </div>
             ) : scannedResult.receipt ? (
-              <div className="scan-success-grid">
-                <div className="scan-info-col">
-                  <div className="scan-meta-header">
-                    <span className="receipt-ref-pill">{scannedResult.receipt.receiptNumber}</span>
-                    <span className={`status-pill pill-${scannedResult.receipt.status}`}>
-                      {scannedResult.receipt.status === 'pending' && 'Valid Today · Pending'}
-                      {scannedResult.receipt.status === 'scanned' && 'Verified & Scanned'}
-                      {scannedResult.receipt.status === 'expired' && 'Expired'}
-                    </span>
+              <div className="scan-success-wrapper">
+                <div className="scan-success-grid">
+                  <div className="scan-info-col">
+                    <div className="scan-meta-header">
+                      <span className="receipt-ref-pill">{scannedResult.receipt.receiptNumber}</span>
+                      <span className={`status-pill pill-${scannedResult.receipt.status}`}>
+                        {scannedResult.receipt.status === 'pending' && 'Valid Today · Pending'}
+                        {scannedResult.receipt.status === 'scanned' && 'Verified & Scanned'}
+                        {scannedResult.receipt.status === 'expired' && 'Expired'}
+                      </span>
+                    </div>
+
+                    <p className="scan-customer-name">{scannedResult.receipt.customerName}</p>
+                    <p className="scan-customer-sub">
+                      {scannedResult.receipt.useCase} Build · {scannedResult.receipt.items.length} Components
+                    </p>
+                    <p className="scan-status-note">{scannedResult.statusNote}</p>
                   </div>
 
-                  <p className="scan-customer-name">{scannedResult.receipt.customerName}</p>
-                  <p className="scan-customer-sub">
-                    {scannedResult.receipt.useCase} Build · {scannedResult.receipt.items.length} Components
-                  </p>
-                  <p className="scan-status-note">{scannedResult.statusNote}</p>
-                </div>
+                  <div className="scan-action-col">
+                    <div className="scan-price-box">
+                      <span className="price-tag">Amount Due</span>
+                      <span className="price-val">{formatPeso(scannedResult.receipt.totalPrice)}</span>
+                    </div>
 
-                <div className="scan-action-col">
-                  <div className="scan-price-box">
-                    <span className="price-tag">Amount Due</span>
-                    <span className="price-val">{formatPeso(scannedResult.receipt.totalPrice)}</span>
+                    <div className="scan-btn-group">
+                      <button
+                        type="button"
+                        className="btn-scan-action btn-scan-view"
+                        onClick={() => handleViewScannedReceipt(scannedResult.receipt!)}
+                        title="View itemized receipt quotation and component specifications"
+                      >
+                        <EyeIcon size={15} />
+                        <span>View Receipt</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn-scan-action btn-scan-download"
+                        onClick={() => handleDownloadScannedReceipt(scannedResult.receipt!)}
+                        title="Download official Gilmore receipt quotation as PDF or print"
+                      >
+                        <DownloadIcon size={15} />
+                        <span>Download PDF</span>
+                      </button>
+
+                      {scannedResult.receipt.status === 'pending' && (
+                        <button
+                          type="button"
+                          className="btn-fulfill-scan"
+                          onClick={() => handleFulfillOrder(scannedResult.receipt!.receiptNumber)}
+                          disabled={isScanningAction}
+                        >
+                          <CheckCircleIcon size={16} />
+                          <span>{isScanningAction ? 'Fulfilling…' : 'Process Order & Mark Scanned'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-
-                  {scannedResult.receipt.status === 'pending' && (
-                    <button
-                      type="button"
-                      className="btn-fulfill-scan"
-                      onClick={() => handleFulfillOrder(scannedResult.receipt!.receiptNumber)}
-                      disabled={isScanningAction}
-                    >
-                      <CheckCircleIcon size={16} />
-                      <span>{isScanningAction ? 'Fulfilling…' : 'Process Order & Mark Scanned'}</span>
-                    </button>
-                  )}
                 </div>
+
+                <button
+                  type="button"
+                  className="btn-dismiss-scan"
+                  onClick={() => setScannedResult(null)}
+                  title="Close preview"
+                  aria-label="Close preview"
+                >
+                  <XIcon size={16} />
+                </button>
               </div>
             ) : null}
           </div>
@@ -1390,6 +1490,71 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
           color: #ffffff;
         }
 
+        .scan-success-wrapper {
+          position: relative;
+          width: 100%;
+        }
+
+        .btn-dismiss-scan {
+          position: absolute;
+          top: -6px;
+          right: -6px;
+          background: transparent;
+          border: none;
+          color: rgba(255, 255, 255, 0.4);
+          cursor: pointer;
+          padding: 6px;
+          border-radius: 6px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transition: all 0.2s ease;
+        }
+
+        .btn-dismiss-scan:hover {
+          color: #ffffff;
+          background: rgba(255, 255, 255, 0.08);
+        }
+
+        .scan-btn-group {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+
+        .btn-scan-action {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          padding: 9px 14px;
+          font-size: 13px;
+          font-weight: 600;
+          border-radius: 9px;
+          border: 1px solid rgba(255, 255, 255, 0.16);
+          background: rgba(255, 255, 255, 0.06);
+          color: #ffffff;
+          cursor: pointer;
+          transition: all 0.2s ease;
+          white-space: nowrap;
+        }
+
+        .btn-scan-action:hover {
+          background: rgba(255, 255, 255, 0.12);
+          border-color: rgba(255, 255, 255, 0.28);
+          transform: translateY(-1px);
+        }
+
+        .btn-scan-view:hover {
+          color: #8ca0ff;
+          border-color: rgba(140, 160, 255, 0.4);
+        }
+
+        .btn-scan-download:hover {
+          color: #34d399;
+          border-color: rgba(52, 211, 153, 0.4);
+        }
+
         .btn-fulfill-scan {
           display: inline-flex;
           align-items: center;
@@ -1397,16 +1562,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
           background: #10b981;
           color: #042f2e;
           border: none;
-          padding: 10px 18px;
-          border-radius: 10px;
+          padding: 9px 16px;
+          border-radius: 9px;
           font-size: 13px;
           font-weight: 700;
           cursor: pointer;
-          transition: background 0.2s;
+          transition: all 0.2s ease;
+          white-space: nowrap;
         }
 
         .btn-fulfill-scan:hover:not(:disabled) {
           background: #059669;
+          transform: translateY(-1px);
         }
 
         /* Dual Cards Row */
@@ -1943,6 +2110,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
           color: #f87171;
         }
       `}</style>
+
+      {/* Scanned Receipt Inspection & PDF Modal */}
+      {viewingReceipt && (
+        <BuildReceiptModal
+          isOpen={Boolean(viewingReceipt)}
+          onClose={() => setViewingReceipt(null)}
+          receiptData={viewingReceipt}
+          authVM={authVM}
+        />
+      )}
     </AdminLayout>
   );
 };
