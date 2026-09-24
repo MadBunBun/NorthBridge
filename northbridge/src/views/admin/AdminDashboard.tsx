@@ -624,40 +624,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
         <div className="admin-stat-card">
           <p className="admin-stat-label">Today's Scanned Orders</p>
           <p className="admin-stat-value">{analytics?.todayScannedCount ?? 0}</p>
-          <p className="admin-stat-sub">
-            {formatPeso(analytics?.todayScannedRevenue ?? 0)} counter revenue
-          </p>
         </div>
 
         <div className="admin-stat-card">
           <p className="admin-stat-label">Active Pending Validations</p>
           <p className="admin-stat-value text-amber">{analytics?.activePendingCount ?? 0}</p>
-          <p className="admin-stat-sub">Valid until 11:59 PM today</p>
         </div>
 
         <div className="admin-stat-card">
           <p className="admin-stat-label">Total Scanned Orders</p>
           <p className="admin-stat-value">{analytics?.totalScannedOrders ?? 0}</p>
-          <p className="admin-stat-sub">
-            {formatPeso(analytics?.totalScannedRevenue ?? 0)} total fulfilled
-          </p>
-        </div>
-
-        <div className="admin-stat-card">
-          <p className="admin-stat-label">Most Ordered Part</p>
-          <p className="admin-stat-value text-truncate" style={{ fontSize: '18px' }}>
-            {analytics?.topParts[0]?.name || 'No scans yet'}
-          </p>
-          <p className="admin-stat-sub">
-            {analytics?.topParts[0]
-              ? `${analytics.topParts[0].count} orders · ${analytics.topParts[0].category}`
-              : 'Emulated purchases'}
-          </p>
         </div>
       </div>
 
-      {/* Interactive QR Scanner & Dropzone */}
-      <div className="admin-panel qr-scanner-panel">
+      {/* Operational Row: QR Scanner & Component Demand Telemetry */}
+      <div className="dual-cards-row">
+        {/* Interactive QR Scanner & Dropzone */}
+        <div className="admin-panel half-panel qr-scanner-panel">
         <div className="panel-header">
           <div>
             <span className="panel-eyebrow">COUNTER CHECKOUT TOOL</span>
@@ -815,6 +798,149 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
             ) : null}
           </div>
         )}
+        </div>
+
+        {/* Part Purchase Demand Line Graph & Analytics */}
+        <div className="admin-panel half-panel analytics-graph-panel">
+          <div className="panel-header">
+            <div>
+              <span className="panel-eyebrow">COMPONENT DEMAND TELEMETRY</span>
+              <h2 className="panel-title">Component Purchase Frequency</h2>
+              <p className="panel-subtitle">
+                Real-time trend analysis of most scanned and ordered hardware components across counter transactions.
+              </p>
+            </div>
+
+            <div className="timeframe-pill-group">
+              {(['today', '7d', '30d'] as const).map((tf) => (
+                <button
+                  key={tf}
+                  type="button"
+                  className={`timeframe-pill-btn ${analyticsTimeframe === tf ? 'active' : ''}`}
+                  onClick={() => setAnalyticsTimeframe(tf)}
+                >
+                  {tf === 'today' ? 'Today' : tf === '7d' ? 'Past 7 Days' : 'Past 30 Days'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Category Pills Bar */}
+          <div className="category-pills-bar">
+            {PART_CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                className={`cat-pill-btn ${selectedCategory === cat ? 'active' : ''}`}
+                onClick={() => setSelectedCategory(cat)}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          {/* SVG Line Graph */}
+          <div className="graph-container">
+            {chartData ? (
+              <svg
+                className="line-chart-svg"
+                viewBox={`0 0 ${chartData.width} ${chartData.height}`}
+                preserveAspectRatio="none"
+              >
+                <defs>
+                  <linearGradient id="curveGradient" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#10b981" stopOpacity="0.35" />
+                    <stop offset="100%" stopColor="#1200B7" stopOpacity="0.0" />
+                  </linearGradient>
+                </defs>
+
+                {/* Grid Lines */}
+                {[0, 0.25, 0.5, 0.75, 1].map((pct) => {
+                  const y = chartData.height - chartData.padding - pct * (chartData.height - chartData.padding * 2);
+                  return (
+                    <line
+                      key={pct}
+                      x1={chartData.padding}
+                      y1={y}
+                      x2={chartData.width - chartData.padding}
+                      y2={y}
+                      stroke="rgba(255, 255, 255, 0.08)"
+                      strokeDasharray="4 4"
+                    />
+                  );
+                })}
+
+                {/* Area Under Curve */}
+                <path d={chartData.areaString} fill="url(#curveGradient)" />
+
+                {/* Line Curve */}
+                <path
+                  d={chartData.pathString}
+                  fill="none"
+                  stroke="#10b981"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+
+                {/* Data Points */}
+                {chartData.points.map((pt, i) => (
+                  <g key={i} className="chart-point-group">
+                    <circle
+                      cx={pt.x}
+                      cy={pt.y}
+                      r="4"
+                      fill="#10b981"
+                      stroke="#0B0714"
+                      strokeWidth="2"
+                    />
+                    <text
+                      x={pt.x}
+                      y={chartData.height - 10}
+                      textAnchor="middle"
+                      fill="rgba(255, 255, 255, 0.45)"
+                      fontSize="10"
+                      fontFamily="Outfit, sans-serif"
+                    >
+                      {pt.label}
+                    </text>
+                    <title>{`${pt.label}: ${pt.count} orders`}</title>
+                  </g>
+                ))}
+              </svg>
+            ) : (
+              <div className="graph-empty-state">No transaction trends available for this timeframe.</div>
+            )}
+          </div>
+
+          {/* Top Scanned Components Leaderboard */}
+          <div className="top-components-section">
+            <h4 className="sub-section-title">
+              Top Ordered {selectedCategory === 'All' ? 'Components' : selectedCategory} (Emulated Purchases)
+            </h4>
+
+            <div className="top-components-grid">
+              {activeCategoryParts.length === 0 ? (
+                <p className="empty-parts-note">No scanned orders for this category yet.</p>
+              ) : (
+                activeCategoryParts.slice(0, 6).map((part, index) => (
+                  <div key={`${part.category}-${part.name}`} className="part-leader-card">
+                    <div className="part-rank">#{index + 1}</div>
+                    <div className="part-info">
+                      <span className="part-cat-tag">{part.category}</span>
+                      <span className="part-name-title">{part.name}</span>
+                      <div className="part-stats-row">
+                        <span className="stat-count">{part.count} ordered</span>
+                        <span className="stat-dot">·</span>
+                        <span className="stat-price">{formatPeso(part.price)}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Dual Boxes: Pending Unscanned QRs vs Recently Scanned Orders */}
@@ -945,147 +1071,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
         </div>
       </div>
 
-      {/* Part Purchase Demand Line Graph & Analytics */}
-      <div className="admin-panel analytics-graph-panel">
-        <div className="panel-header">
-          <div>
-            <span className="panel-eyebrow">COMPONENT DEMAND TELEMETRY</span>
-            <h2 className="panel-title">Component Purchase Frequency</h2>
-            <p className="panel-subtitle">
-              Real-time trend analysis of most scanned and ordered hardware components across counter transactions.
-            </p>
-          </div>
-
-          <div className="timeframe-pill-group">
-            {(['today', '7d', '30d'] as const).map((tf) => (
-              <button
-                key={tf}
-                type="button"
-                className={`timeframe-pill-btn ${analyticsTimeframe === tf ? 'active' : ''}`}
-                onClick={() => setAnalyticsTimeframe(tf)}
-              >
-                {tf === 'today' ? 'Today' : tf === '7d' ? 'Past 7 Days' : 'Past 30 Days'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Category Pills Bar */}
-        <div className="category-pills-bar">
-          {PART_CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`cat-pill-btn ${selectedCategory === cat ? 'active' : ''}`}
-              onClick={() => setSelectedCategory(cat)}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-
-        {/* SVG Line Graph */}
-        <div className="graph-container">
-          {chartData ? (
-            <svg
-              className="line-chart-svg"
-              viewBox={`0 0 ${chartData.width} ${chartData.height}`}
-              preserveAspectRatio="none"
-            >
-              <defs>
-                <linearGradient id="curveGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#10b981" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#1200B7" stopOpacity="0.0" />
-                </linearGradient>
-              </defs>
-
-              {/* Grid Lines */}
-              {[0, 0.25, 0.5, 0.75, 1].map((pct) => {
-                const y = chartData.height - chartData.padding - pct * (chartData.height - chartData.padding * 2);
-                return (
-                  <line
-                    key={pct}
-                    x1={chartData.padding}
-                    y1={y}
-                    x2={chartData.width - chartData.padding}
-                    y2={y}
-                    stroke="rgba(255, 255, 255, 0.08)"
-                    strokeDasharray="4 4"
-                  />
-                );
-              })}
-
-              {/* Area Under Curve */}
-              <path d={chartData.areaString} fill="url(#curveGradient)" />
-
-              {/* Line Curve */}
-              <path
-                d={chartData.pathString}
-                fill="none"
-                stroke="#10b981"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-
-              {/* Data Points */}
-              {chartData.points.map((pt, i) => (
-                <g key={i} className="chart-point-group">
-                  <circle
-                    cx={pt.x}
-                    cy={pt.y}
-                    r="4"
-                    fill="#10b981"
-                    stroke="#0B0714"
-                    strokeWidth="2"
-                  />
-                  <text
-                    x={pt.x}
-                    y={chartData.height - 10}
-                    textAnchor="middle"
-                    fill="rgba(255, 255, 255, 0.45)"
-                    fontSize="10"
-                    fontFamily="Outfit, sans-serif"
-                  >
-                    {pt.label}
-                  </text>
-                  <title>{`${pt.label}: ${pt.count} orders (${formatPeso(pt.revenue)})`}</title>
-                </g>
-              ))}
-            </svg>
-          ) : (
-            <div className="graph-empty-state">No transaction trends available for this timeframe.</div>
-          )}
-        </div>
-
-        {/* Top Scanned Components Leaderboard */}
-        <div className="top-components-section">
-          <h4 className="sub-section-title">
-            Top Ordered {selectedCategory === 'All' ? 'Components' : selectedCategory} (Emulated Purchases)
-          </h4>
-
-          <div className="top-components-grid">
-            {activeCategoryParts.length === 0 ? (
-              <p className="empty-parts-note">No scanned orders for this category yet.</p>
-            ) : (
-              activeCategoryParts.slice(0, 6).map((part, index) => (
-                <div key={`${part.category}-${part.name}`} className="part-leader-card">
-                  <div className="part-rank">#{index + 1}</div>
-                  <div className="part-info">
-                    <span className="part-cat-tag">{part.category}</span>
-                    <span className="part-name-title">{part.name}</span>
-                    <div className="part-stats-row">
-                      <span className="stat-count">{part.count} ordered</span>
-                      <span className="stat-dot">·</span>
-                      <span className="stat-price">{formatPeso(part.price)}</span>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
 
       {/* Bottom Section: Homepage Picture & Products Banner Customization */}
       <div className="admin-panel storefront-customization-panel">
@@ -1358,6 +1343,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
           background: rgba(255, 255, 255, 0.02);
           cursor: pointer;
           transition: all 0.2s ease;
+          flex: 1;
+          min-height: 220px;
         }
 
         .qr-dropzone:hover, .qr-dropzone.drag-over {
@@ -1468,7 +1455,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
         .scan-action-col {
           display: flex;
           align-items: center;
-          gap: 18px;
+          gap: 16px;
+          flex-wrap: wrap;
         }
 
         .scan-price-box {
@@ -1846,20 +1834,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
           letter-spacing: 0.05em;
         }
 
+        .admin-stat-card .admin-stat-value {
+          margin: 0;
+        }
+
         .top-components-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-          gap: 12px;
+          grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+          gap: 10px;
         }
 
         .part-leader-card {
           display: flex;
           align-items: center;
-          gap: 12px;
+          gap: 10px;
           background: rgba(255, 255, 255, 0.03);
           border: 1px solid rgba(255, 255, 255, 0.08);
           border-radius: 12px;
-          padding: 12px 14px;
+          padding: 10px 12px;
         }
 
         .part-rank {
