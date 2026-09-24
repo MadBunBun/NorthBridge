@@ -3,8 +3,9 @@ import * as XLSX from 'xlsx';
 import type { PageId } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { supabase } from '../../lib/supabaseClient';
-import { uploadImageToR2, cropImageTo16by9Preview, resolveStorageUrl } from '../../lib/storageService';
+import { uploadImageToR2, resolveStorageUrl } from '../../lib/storageService';
 import { AdminLayout } from './AdminShared';
+import { ImageCropModal } from '../components/ImageCropModal';
 import bgImage from '../../assets/main bg.png';
 import { findMatches } from '../../shared/matchName';
 import { extractChipsetCode, extractCpuSocket } from '../../shared/chipsetCode';
@@ -554,6 +555,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
   const [customFeatures, setCustomFeatures] = useState<CustomFeatureRow[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [showCropModal, setShowCropModal] = useState(false);
 
   const [importing, setImporting] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
@@ -673,6 +676,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
     setCustomFeatures([]);
     setImageError(null);
     setUploadingImage(false);
+    setCropFile(null);
+    setShowCropModal(false);
     setSubmitError(null);
     setEditingId(null);
   };
@@ -731,7 +736,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
     setCustomSpecs([]);
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -743,27 +748,33 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
       return;
     }
 
+    setCropFile(file);
+    setShowCropModal(true);
+    e.target.value = '';
+  };
+
+  const handleCropConfirmed = async (croppedFile: File, localPreviewUrl: string) => {
+    setImageError(null);
     setUploadingImage(true);
+    setForm((prev) => ({ ...prev, imageUrl: localPreviewUrl }));
 
     try {
-      // Instant local preview automatically center-cropped to 16:9
-      try {
-        const previewUrl = await cropImageTo16by9Preview(file);
-        setForm((prev) => ({ ...prev, imageUrl: previewUrl }));
-      } catch {
-        setForm((prev) => ({ ...prev, imageUrl: URL.createObjectURL(file) }));
-      }
-
-      // Upload to Cloudflare R2 with automatic 16:9 center crop
-      const result = await uploadImageToR2(file, 'products', { cropToAspectRatio: 16 / 9 });
+      const result = await uploadImageToR2(croppedFile, 'products', { skipCrop: true });
       setForm((prev) => ({ ...prev, imageUrl: result.publicUrl }));
+      setShowCropModal(false);
+      setCropFile(null);
     } catch (err: any) {
       console.error('[AdminProducts] Image upload failed:', err);
       setImageError(err.message || 'Failed to upload image to Cloudflare R2.');
     } finally {
       setUploadingImage(false);
-      e.target.value = '';
     }
+  };
+
+  const handleCloseCropModal = () => {
+    if (uploadingImage) return;
+    setShowCropModal(false);
+    setCropFile(null);
   };
 
   const addCustomSpecRow = () => {
@@ -1166,17 +1177,36 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
                 </button>
               </div>
 
-              <label className={`upload-image-box${uploadingImage ? ' uploading' : ''}`}>
-                <input type="file" accept="image/*" onChange={handleImageUpload} hidden disabled={uploadingImage} />
-                {uploadingImage ? (
-                  <span className="upload-image-btn">Uploading to R2…</span>
-                ) : form.imageUrl ? (
-                  <img src={form.imageUrl} alt="Product preview" className="upload-image-preview" />
-                ) : (
-                  <span className="upload-image-btn">Upload Image</span>
+              <div className="upload-image-wrapper">
+                <label className={`upload-image-box${uploadingImage ? ' uploading' : ''}`}>
+                  <input type="file" accept="image/*" onChange={handleImageSelect} hidden disabled={uploadingImage} />
+                  {uploadingImage ? (
+                    <span className="upload-image-btn">Uploading to R2…</span>
+                  ) : form.imageUrl ? (
+                    <div className="upload-image-preview-wrap">
+                      <img src={form.imageUrl} alt="Product preview" className="upload-image-preview" />
+                      <div className="upload-image-overlay">
+                        <span>Change / Re-crop Image</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <span className="upload-image-btn">Upload Image</span>
+                  )}
+                </label>
+                {form.imageUrl && !uploadingImage && (
+                  <button
+                    type="button"
+                    className="upload-image-clear-btn"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setForm((prev) => ({ ...prev, imageUrl: null }));
+                    }}
+                  >
+                    Remove Image
+                  </button>
                 )}
-              </label>
-              <p className="upload-image-hint">JPG, PNG, or WebP (max 25MB). Any ratio accepted — automatically center-cropped to 16:9.</p>
+              </div>
+              <p className="upload-image-hint">JPG, PNG, or WebP (max 25MB). Choose an image to manually crop to 16:9.</p>
               {imageError && <p className="upload-image-error">{imageError}</p>}
 
               <div className="form-grid">
@@ -1368,6 +1398,14 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
             </div>
           </div>
         )}
+
+        <ImageCropModal
+          isOpen={showCropModal}
+          file={cropFile}
+          onClose={handleCloseCropModal}
+          onCropConfirmed={handleCropConfirmed}
+          isUploading={uploadingImage}
+        />
       </div>
 
       <style>{adminProductsStyles}</style>
@@ -1856,6 +1894,13 @@ const adminProductsStyles = `
     color: #FFFFFF;
   }
 
+  .upload-image-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
   .upload-image-box {
     display: flex;
     align-items: center;
@@ -1864,15 +1909,57 @@ const adminProductsStyles = `
     aspect-ratio: 16 / 9;
     border-radius: 14px;
     background: #3A3A42;
-    margin-bottom: 8px;
     overflow: hidden;
     cursor: pointer;
+    position: relative;
+  }
+
+  .upload-image-preview-wrap {
+    position: relative;
+    width: 100%;
+    height: 100%;
   }
 
   .upload-image-preview {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    display: block;
+  }
+
+  .upload-image-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .upload-image-box:hover .upload-image-overlay {
+    opacity: 1;
+  }
+
+  .upload-image-clear-btn {
+    align-self: flex-end;
+    background: transparent;
+    border: none;
+    color: rgba(248, 113, 113, 0.85);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 2px 4px;
+    transition: color 0.15s ease;
+  }
+
+  .upload-image-clear-btn:hover {
+    color: #f87171;
+    text-decoration: underline;
   }
 
   .upload-image-btn {

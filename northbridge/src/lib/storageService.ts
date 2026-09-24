@@ -10,6 +10,7 @@ export interface ImageOptimizationOptions {
   quality?: number;
   mimeType?: 'image/webp' | 'image/jpeg';
   cropToAspectRatio?: number; // e.g. 16 / 9
+  skipCrop?: boolean;
 }
 
 export interface UploadResult {
@@ -33,7 +34,7 @@ export async function optimizeImage(
     maxHeight = 1080,
     quality = 0.85,
     mimeType = 'image/webp',
-    cropToAspectRatio,
+    cropToAspectRatio = options.skipCrop ? undefined : options.cropToAspectRatio,
   } = options;
 
   // If already a small SVG or GIF and no crop requested, don't re-compress on canvas
@@ -156,9 +157,9 @@ export async function uploadImageToR2(
     // Automatic aspect ratio & resolution defaults per target folder
     const defaultOptions: Partial<ImageOptimizationOptions> =
       folder === 'products'
-        ? { cropToAspectRatio: 16 / 9 }
+        ? (options.skipCrop ? {} : { cropToAspectRatio: 16 / 9 })
         : folder === 'avatars'
-        ? { cropToAspectRatio: 1, maxWidth: 512, maxHeight: 512, quality: 0.85 }
+        ? (options.skipCrop ? { maxWidth: 512, maxHeight: 512, quality: 0.85 } : { cropToAspectRatio: 1, maxWidth: 512, maxHeight: 512, quality: 0.85 })
         : {};
 
     const effectiveOptions: ImageOptimizationOptions = {
