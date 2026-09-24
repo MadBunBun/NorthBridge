@@ -8,6 +8,7 @@ import {
   getScannedReceipts,
   getScannedPartsAnalytics,
   markReceiptScanned,
+  createQrReceipt,
   getQrReceipt,
   isReceiptExpired,
   type ReceiptRecord,
@@ -188,19 +189,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
   const processDecodedString = useCallback(async (codeString: string) => {
     let receiptNumber = '';
 
-    // Check if it's a URL query param: ?receipt=...
     try {
-      if (codeString.includes('receipt=')) {
-        const urlObj = new URL(codeString, window.location.origin);
-        const receiptParam = urlObj.searchParams.get('receipt');
-        if (receiptParam) {
-          const decodedObj = decodeReceiptData(receiptParam);
-          if (decodedObj?.receiptNumber) {
-            receiptNumber = decodedObj.receiptNumber;
+      const trimmed = codeString.trim();
+
+      // 1. Check if it's a URL (e.g., http://localhost:5173/?receipt=...)
+      if (trimmed.includes('receipt=')) {
+        try {
+          const urlObj = new URL(trimmed, window.location.origin);
+          const receiptParam = urlObj.searchParams.get('receipt');
+          if (receiptParam) {
+            // First check if it's a legacy base64 encoded receipt payload
+            const decodedObj = decodeReceiptData(receiptParam);
+            if (decodedObj?.receiptNumber) {
+              receiptNumber = decodedObj.receiptNumber;
+            } else {
+              // Direct receipt number parameter: ?receipt=NB-2026-X8Y1-4921
+              receiptNumber = receiptParam.trim();
+            }
+          }
+        } catch {
+          const match = trimmed.match(/receipt=([^&]+)/i);
+          if (match) {
+            const paramVal = decodeURIComponent(match[1]).trim();
+            const decodedObj = decodeReceiptData(paramVal);
+            receiptNumber = decodedObj?.receiptNumber || paramVal;
           }
         }
-      } else {
-        receiptNumber = codeString.trim();
+      }
+
+      // 2. Pattern match for official NorthBridge receipt number format: NB-YYYY-XXXX-XXXX
+      if (!receiptNumber) {
+        const nbMatch = trimmed.match(/NB-\d{4}-[A-Z0-9]+-\d+/i);
+        if (nbMatch) {
+          receiptNumber = nbMatch[0].toUpperCase();
+        } else {
+          receiptNumber = trimmed;
+        }
       }
     } catch {
       receiptNumber = codeString.trim();
@@ -216,8 +240,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
       return;
     }
 
-    // Lookup receipt in store
-    const found = await getQrReceipt(receiptNumber);
+    // Lookup receipt in store (Supabase + localStorage cache)
+    let found = await getQrReceipt(receiptNumber);
+
+    // Fallback: If not yet in database but payload was a valid base64 receipt, register on the fly
+    if (!found) {
+      try {
+        let base64Candidate = '';
+        if (codeString.includes('receipt=')) {
+          const urlObj = new URL(codeString, window.location.origin);
+          base64Candidate = urlObj.searchParams.get('receipt') || '';
+        } else {
+          base64Candidate = codeString.trim();
+        }
+        if (base64Candidate) {
+          const decodedObj = decodeReceiptData(base64Candidate);
+          if (decodedObj?.receiptNumber) {
+            found = await createQrReceipt(decodedObj, authVM.user?.id);
+          }
+        }
+      } catch {
+        // Ignore fallback error
+      }
+    }
+
     if (!found) {
       setScannedResult({
         receipt: null,
@@ -243,7 +289,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
       error: null,
       statusNote: note,
     });
-  }, []);
+  }, [authVM.user?.id]);
 
   const handleQrImageFile = useCallback((file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -256,25 +302,113 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) {
           showNotification('Failed to initialize 2D canvas context for decoding.', 'error');
           return;
         }
-        ctx.drawImage(img, 0, 0);
-        const imageData = ctx.getImageData(0, 0, img.width, img.height);
-        const code = jsQR(imageData.data, imageData.width, imageData.height);
 
-        if (code && code.data) {
-          processDecodedString(code.data);
+        const w = img.width;
+        const h = img.height;
+        let decodedText: string | null = null;
+
+        // Pass 1: Original dimensions with attemptBoth (handles inverted/dark mode QRs)
+        canvas.width = w;
+        canvas.height = h;
+        ctx.drawImage(img, 0, 0);
+        let imageData = ctx.getImageData(0, 0, w, h);
+        let code = jsQR(imageData.data, w, h, { inversionAttempts: 'attemptBoth' });
+        if (code?.data) {
+          decodedText = code.data;
+        }
+
+        // Pass 2: Multi-scale downscale for screenshots / high-resolution images
+        if (!decodedText) {
+          const maxDim = Math.max(w, h);
+          const targetSizes = [1200, 800, 600, 400];
+          for (const target of targetSizes) {
+            if (maxDim > target * 1.15) {
+              const scale = target / maxDim;
+              const sw = Math.round(w * scale);
+              const sh = Math.round(h * scale);
+              canvas.width = sw;
+              canvas.height = sh;
+              ctx.drawImage(img, 0, 0, sw, sh);
+              imageData = ctx.getImageData(0, 0, sw, sh);
+              code = jsQR(imageData.data, sw, sh, { inversionAttempts: 'attemptBoth' });
+              if (code?.data) {
+                decodedText = code.data;
+                break;
+              }
+            }
+          }
+        }
+
+        // Pass 3: Upscale for small snipping-tool snips or cropped badges (< 500px)
+        if (!decodedText && Math.max(w, h) < 500) {
+          const scale = 800 / Math.max(w, h);
+          const sw = Math.round(w * scale);
+          const sh = Math.round(h * scale);
+          canvas.width = sw;
+          canvas.height = sh;
+
+          // Attempt nearest-neighbor (sharp pixel edges)
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(img, 0, 0, sw, sh);
+          imageData = ctx.getImageData(0, 0, sw, sh);
+          code = jsQR(imageData.data, sw, sh, { inversionAttempts: 'attemptBoth' });
+          if (code?.data) {
+            decodedText = code.data;
+          } else {
+            // Attempt smooth bilinear
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(img, 0, 0, sw, sh);
+            imageData = ctx.getImageData(0, 0, sw, sh);
+            code = jsQR(imageData.data, sw, sh, { inversionAttempts: 'attemptBoth' });
+            if (code?.data) {
+              decodedText = code.data;
+            }
+          }
+        }
+
+        // Pass 4: Adaptive contrast binarization for poor lighting or glare
+        if (!decodedText) {
+          const sampleW = Math.min(w, 1000);
+          const sampleH = Math.round(h * (sampleW / w));
+          canvas.width = sampleW;
+          canvas.height = sampleH;
+          ctx.drawImage(img, 0, 0, sampleW, sampleH);
+          imageData = ctx.getImageData(0, 0, sampleW, sampleH);
+          const d = imageData.data;
+          let sum = 0;
+          const len = d.length;
+          for (let i = 0; i < len; i += 4) {
+            sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          }
+          const avg = sum / (len / 4);
+          const binarized = new Uint8ClampedArray(len);
+          for (let i = 0; i < len; i += 4) {
+            const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            const v = lum > avg ? 255 : 0;
+            binarized[i] = v;
+            binarized[i + 1] = v;
+            binarized[i + 2] = v;
+            binarized[i + 3] = 255;
+          }
+          code = jsQR(binarized, sampleW, sampleH, { inversionAttempts: 'attemptBoth' });
+          if (code?.data) {
+            decodedText = code.data;
+          }
+        }
+
+        if (decodedText) {
+          processDecodedString(decodedText);
           showNotification('QR code decoded successfully!', 'success');
         } else {
           setScannedResult({
             receipt: null,
             rawText: '',
-            error: 'No QR code could be detected in this image. Ensure the image is clear and well-lit.',
+            error: 'No QR code could be detected in this image. Ensure the image contains a clear, well-lit QR code.',
             statusNote: null,
           });
           showNotification('No QR code detected in the uploaded image.', 'warning');
@@ -622,13 +756,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
                   <th>Customer</th>
                   <th>Total</th>
                   <th>Status</th>
-                  <th>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredPending.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="table-empty-row">
+                    <td colSpan={4} className="table-empty-row">
                       {loading ? 'Loading pending receipts…' : 'No pending receipts awaiting validation today.'}
                     </td>
                   </tr>
@@ -645,17 +778,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
                       <td className="font-mono">{formatPeso(rec.totalPrice)}</td>
                       <td>
                         <span className="status-pill pill-pending">Valid Today</span>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn-quick-scan"
-                          onClick={() => handleFulfillOrder(rec.receiptNumber)}
-                          title="Quick mark as scanned"
-                        >
-                          <CheckCircleIcon size={14} />
-                          <span>Scan</span>
-                        </button>
                       </td>
                     </tr>
                   ))

@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import type { BuildReceiptData, ReceiptItem } from '../../models/BuildModel';
-import { encodeReceiptData } from '../../models/BuildModel';
 import { createQrReceipt } from '../../lib/receiptService';
 import { printBuildReceipt } from '../../lib/receiptPrintHelper';
 import type { Category, Product } from '../../models/ProductModel';
@@ -103,11 +102,10 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
         console.warn('Failed to register receipt in database:', err);
       });
 
-      const encoded = encodeReceiptData(receipt);
-      const shareUrl = `${window.location.origin}${window.location.pathname}?receipt=${encoded}`;
+      const receiptUrl = `${window.location.origin}${window.location.pathname}?receipt=${receipt.receiptNumber}`;
 
-      QRCode.toDataURL(shareUrl, {
-        width: 320,
+      QRCode.toDataURL(receiptUrl, {
+        width: 360,
         margin: 2,
         color: {
           dark: '#0a0b0d',
@@ -130,9 +128,8 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
 
   const handleCopyLink = () => {
     try {
-      const encoded = encodeReceiptData(receipt);
-      const shareUrl = `${window.location.origin}${window.location.pathname}?receipt=${encoded}`;
-      navigator.clipboard.writeText(shareUrl).then(() => {
+      const receiptUrl = `${window.location.origin}${window.location.pathname}?receipt=${receipt.receiptNumber}`;
+      navigator.clipboard.writeText(receiptUrl).then(() => {
         setCopied(true);
         setTimeout(() => setCopied(false), 2500);
       });
@@ -737,7 +734,7 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
           height: 120px;
           background: #ffffff;
           border-radius: 8px;
-          padding: 4px;
+          padding: 6px;
           display: flex;
           align-items: center;
           justify-content: center;

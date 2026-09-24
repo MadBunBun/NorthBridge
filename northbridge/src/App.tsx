@@ -5,6 +5,7 @@ import { useAuthViewModel } from './viewmodels/useAuthViewModel';
 import { useSavedItemsViewModel } from './viewmodels/useSavedItemsViewModel';
 import type { BuildReceiptData } from './models/BuildModel';
 import { decodeReceiptData } from './models/BuildModel';
+import { getQrReceipt } from './lib/receiptService';
 import { ReceiptView } from './views/ReceiptView';
 import { Topbar } from './views/components/Topbar';
 import { Footer } from './views/components/Footer';
@@ -50,18 +51,48 @@ function App() {
 
   // Check URL query parameters for mobile QR scan (?receipt=...)
   useEffect(() => {
-    try {
-      const searchParams = new URLSearchParams(window.location.search);
-      const receiptParam = searchParams.get('receipt');
-      if (receiptParam) {
+    let isCancelled = false;
+    const checkReceiptUrl = async () => {
+      try {
+        const searchParams = new URLSearchParams(window.location.search);
+        const receiptParam = searchParams.get('receipt');
+        if (!receiptParam) return;
+
+        // 1. Try decoding legacy base64 encoded receipt
         const decoded = decodeReceiptData(receiptParam);
         if (decoded) {
-          setScannedReceipt(decoded);
+          if (!isCancelled) setScannedReceipt(decoded);
+          return;
         }
+
+        // 2. Fetch receipt from database / cache by receipt number (e.g. NB-2026-X8Y1-4921)
+        const record = await getQrReceipt(receiptParam);
+        if (record && !isCancelled) {
+          setScannedReceipt({
+            receiptNumber: record.receiptNumber,
+            date: new Date(record.createdAt).toLocaleDateString('en-US', {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+            customerName: record.customerName,
+            customerEmail: record.customerEmail || undefined,
+            useCase: record.useCase,
+            items: record.items,
+            totalPrice: record.totalPrice,
+          });
+        }
+      } catch (err) {
+        console.warn('Failed to parse receipt from URL:', err);
       }
-    } catch (err) {
-      console.warn('Failed to parse receipt from URL:', err);
-    }
+    };
+
+    checkReceiptUrl();
+    return () => {
+      isCancelled = true;
+    };
   }, []);
 
   useEffect(() => {
