@@ -82,15 +82,11 @@ export const BuildReceiptModal: React.FC<BuildReceiptModalProps> = ({
     };
   }, [receiptData, slots, totalPrice, useCase, authVM]);
 
-  // Generate QR code for mobile scanning & register daily receipt
+  // Generate QR code for mobile scanning preview purely on client
   useEffect(() => {
     if (!isOpen) return;
 
     try {
-      createQrReceipt(receipt, authVM?.user?.id).catch((err) => {
-        console.warn('Failed to register receipt in database:', err);
-      });
-
       const receiptUrl = `${window.location.origin}${window.location.pathname}?receipt=${receipt.receiptNumber}`;
 
       QRCode.toDataURL(receiptUrl, {
@@ -106,11 +102,16 @@ export const BuildReceiptModal: React.FC<BuildReceiptModalProps> = ({
     } catch (err) {
       console.error('Error preparing QR share link:', err);
     }
-  }, [isOpen, receipt, authVM?.user?.id]);
+  }, [isOpen, receipt]);
 
   if (!isOpen) return null;
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    try {
+      await createQrReceipt(receipt, authVM?.user?.id);
+    } catch (err) {
+      console.warn('Failed to register receipt on print:', err);
+    }
     printBuildReceipt(receipt);
   };
 
@@ -126,8 +127,13 @@ export const BuildReceiptModal: React.FC<BuildReceiptModalProps> = ({
     }
   };
 
-  const handleDownloadQr = () => {
+  const handleDownloadQr = async () => {
     if (!qrDataUrl) return;
+    try {
+      await createQrReceipt(receipt, authVM?.user?.id);
+    } catch (err) {
+      console.warn('Failed to register receipt on download:', err);
+    }
     const link = document.createElement('a');
     link.href = qrDataUrl;
     link.download = `NorthBridge-${receipt.receiptNumber}-QR.png`;

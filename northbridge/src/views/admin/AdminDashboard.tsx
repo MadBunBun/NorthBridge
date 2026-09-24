@@ -730,7 +730,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
                     <div className="scan-meta-header">
                       <span className="receipt-ref-pill">{scannedResult.receipt.receiptNumber}</span>
                       <span className={`status-pill pill-${scannedResult.receipt.status}`}>
-                        {scannedResult.receipt.status === 'pending' && 'Valid Today · Pending'}
+                        {scannedResult.receipt.status === 'pending' && 'Valid (3h) · Pending'}
                         {scannedResult.receipt.status === 'scanned' && 'Verified & Scanned'}
                         {scannedResult.receipt.status === 'expired' && 'Expired'}
                       </span>
@@ -1003,7 +1003,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
                       </td>
                       <td className="font-mono">{formatPeso(rec.totalPrice)}</td>
                       <td>
-                        <span className="status-pill pill-pending">Valid Today</span>
+                        <span className="status-pill pill-pending">Valid (3h)</span>
                       </td>
                     </tr>
                   ))

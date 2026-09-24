@@ -188,7 +188,7 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({
               <div className="status-badge-row">
                 {currentStatus === 'pending' && (
                   <span className="status-pill pill-pending">
-                    Valid Today · Expires at 11:59 PM
+                    Valid (3h) · Active for 3 Hours
                   </span>
                 )}
                 {currentStatus === 'scanned' && (
@@ -198,7 +198,7 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({
                 )}
                 {currentStatus === 'expired' && (
                   <span className="status-pill pill-expired">
-                    Expired · Valid Only on Date of Issue
+                    Expired · 3-Hour Window Elapsed
                   </span>
                 )}
               </div>
@@ -206,7 +206,7 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({
               <p className="banner-desc">
                 {currentStatus === 'pending' && (
                   <>
-                    This receipt quotation is active for in-store pickup until 11:59 PM today. Present this screen
+                    This receipt quotation is active for in-store pickup for 3 hours from download. Present this screen
                     or the printed copy at our Gilmore service counter for hardware verification and assembly.
                   </>
                 )}
@@ -219,7 +219,7 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({
                 )}
                 {currentStatus === 'expired' && (
                   <>
-                    This receipt was generated on an earlier date and has expired. Daily expiration guarantees real-time
+                    This receipt has exceeded its 3-hour validity window and has expired. 3-hour expiration guarantees real-time
                     stock and current Gilmore catalog pricing. Please generate an updated receipt before visiting.
                   </>
                 )}
@@ -294,7 +294,7 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({
                 </div>
                 <div className="meta-row">
                   <span className="meta-label">Validity:</span>
-                  <span className="meta-val">Valid on date of issuance (until 11:59 PM)</span>
+                  <span className="meta-val">Valid for 3 hours from download</span>
                 </div>
               </div>
             </div>

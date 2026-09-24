@@ -5,7 +5,7 @@ import type { SavedBuild } from '../models/BuildModel';
 import { saveUserPrivateBuild } from '../models/BuildModel';
 import { supabase } from '../lib/supabaseClient';
 import { estimatePerformanceScore } from '../shared/performanceScore';
-import { applicableConstraints, buildPortsByPart, checkConstraint, type PortRow } from '../shared/compatibility';
+import { applicableConstraints, buildPortsByPart, checkConstraint, hasIntegratedGraphics, type PortRow } from '../shared/compatibility';
 import { backtrackSearch, fetchPortsForDomains, type Domains } from '../shared/constraintSolver';
 
 const INITIAL_PARTS: Record<string, Product | null> = Object.fromEntries(
@@ -111,6 +111,16 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
         .map(({ def, partA, partB }) => checkConstraint(def, portsByPart, partA, partB))
         .filter((issue): issue is string => issue !== null);
     }
+
+    // Integrated graphics check: if CPU is selected and no discrete GPU is selected
+    if (selectedParts.CPU && !selectedParts.GPU) {
+      if (!hasIntegratedGraphics(selectedParts.CPU)) {
+        issues.push(
+          `Display Output Required: ${selectedParts.CPU.name} does not feature integrated graphics. A discrete graphics card (GPU) is required for display output.`
+        );
+      }
+    }
+
     setCompatibilities(issues);
 
     // Estimated performance: geometric mean of CPU/GPU benchmark scores. Scores
@@ -120,6 +130,9 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     const gpuScore = selectedParts.GPU?.benchmarkScore;
     if (cpuScore !== undefined && gpuScore !== undefined && cpuScore > 0 && gpuScore > 0) {
       setPerformanceScore(Math.round(estimatePerformanceScore(cpuScore, gpuScore)));
+    } else if (cpuScore !== undefined && cpuScore > 0 && !selectedParts.GPU && hasIntegratedGraphics(selectedParts.CPU)) {
+      // Entry-level productivity score for integrated graphics builds
+      setPerformanceScore(Math.round(estimatePerformanceScore(cpuScore, 18)));
     } else {
       setPerformanceScore(null);
     }

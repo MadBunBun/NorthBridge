@@ -59,12 +59,12 @@ export const DEFAULT_USE_CASES: UseCaseConfig[] = [
   {
     id: 'uc-office',
     name: 'Office',
-    description: 'Snappy daily office responsiveness with maximum budget savings',
-    cpuWeight: 0.70,
-    gpuWeight: 0.30,
+    description: 'Snappy daily office productivity with integrated graphics and 0% discrete GPU cost',
+    cpuWeight: 1.0,
+    gpuWeight: 0.0,
     balanceFactor: 0,
     budgetBonusWeight: 1.0,
-    equation: 'cpu * 0.70 + savings * 1.0',
+    equation: 'cpu * 1.0 + savings * 1.0',
   },
   {
     id: 'uc-personal',
@@ -325,7 +325,7 @@ export function evaluateUseCaseEquation(
   budget: number
 ): number {
   const cpuScore = assignment.CPU?.benchmarkScore ?? 25;
-  const gpuScore = assignment.GPU?.benchmarkScore ?? 20;
+  const gpuScore = assignment.GPU?.benchmarkScore ?? (useCase.gpuWeight === 0 ? 0 : 20);
   const totalPrice = Object.values(assignment).reduce((sum, p) => sum + (p ? p.price : 0), 0);
   const savings = budget > 0 ? Math.max(0, ((budget - totalPrice) / budget) * 25) : 0;
 

@@ -75,6 +75,7 @@ export function pruneDomains(
       for (const catB of categories) {
         if (catA === catB || defsForCategories(catA, catB).length === 0) continue;
         const domainB = working[catB] ?? [];
+        if (domainB.length === 0) continue;
         const domainA = working[catA] ?? [];
         const pruned = domainA.filter((a) => domainB.some((b) => pairCompatible(portsByPart, a, b)));
         if (pruned.length !== domainA.length) {
@@ -117,7 +118,8 @@ export interface SearchResult {
 
 export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, options: SearchOptions = {}): SearchResult {
   const allCategories = Object.keys(domains) as Category[];
-  const scope = options.scope ?? allCategories.filter((c) => (domains[c]?.length ?? 0) > 1);
+  const rawScope = options.scope ?? allCategories.filter((c) => (domains[c]?.length ?? 0) > 1);
+  const scope = rawScope.filter((c) => (domains[c]?.length ?? 0) > 0);
 
   const fixed: Assignment = {};
   for (const cat of allCategories) {
@@ -191,8 +193,8 @@ export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, opti
       const s = options.objective ? options.objective(full) : 0;
       if (s > best.score) best = { assignment: full, score: s };
 
-      if (options.variety && full.CPU && full.GPU) {
-        const pairKey = `${full.CPU.id}_${full.GPU.id}`;
+      if (options.variety && full.CPU) {
+        const pairKey = `${full.CPU.id}_${full.GPU?.id ?? 'no_gpu'}`;
         if (!seenPairs.has(pairKey)) {
           seenPairs.add(pairKey);
           topCandidates.push({ assignment: full, score: s });
@@ -253,8 +255,8 @@ export function solveHybridBuild(
   // AC-3 domain pruning: propagates constraints from fixed anchors to all open candidate pools
   const pruned = pruneDomains(domains, portsByPart, anchors);
 
-  // Scope: only search over unanchored categories
-  const scope = allCategories.filter((c) => !anchors[c]);
+  // Scope: only search over unanchored categories that actually have candidate parts
+  const scope = allCategories.filter((c) => !anchors[c] && (pruned[c]?.length ?? 0) > 0);
 
   // If all categories are anchored, return current assignment
   if (scope.length === 0) {

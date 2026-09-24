@@ -809,11 +809,11 @@ Respond strictly with valid JSON conforming to this schema:
     savings = 0.0;
     rationale = 'Higher CPU core allocation for video encoding and multitasking, with dedicated GPU acceleration.';
   } else if (lower.includes('office') || lower.includes('school') || lower.includes('student') || lower.includes('budget')) {
-    cpu = 0.70;
-    gpu = 0.30;
+    cpu = 1.0;
+    gpu = 0.0;
     balance = 0.0;
-    savings = 0.8;
-    rationale = 'Focused on responsive CPU processing and everyday productivity while maximizing budget savings.';
+    savings = 1.0;
+    rationale = 'Focused on responsive CPU processing and everyday office productivity with integrated graphics and 0% discrete GPU cost.';
   }
 
   return {
@@ -821,7 +821,9 @@ Respond strictly with valid JSON conforming to this schema:
     cpuWeight: cpu,
     balanceFactor: balance,
     budgetBonusWeight: savings,
-    equation: `(gpu * ${gpu.toFixed(2)} + cpu * ${cpu.toFixed(2)}) * min(1, sqrt(cpu * gpu) / 40)${savings > 0 ? ` + savings * ${savings.toFixed(2)}` : ''}`,
+    equation: gpu > 0
+      ? `(gpu * ${gpu.toFixed(2)} + cpu * ${cpu.toFixed(2)}) * min(1, sqrt(cpu * gpu) / 40)${savings > 0 ? ` + savings * ${savings.toFixed(2)}` : ''}`
+      : `cpu * ${cpu.toFixed(2)}${savings > 0 ? ` + savings * ${savings.toFixed(2)}` : ''}`,
     rationale,
   };
 }
