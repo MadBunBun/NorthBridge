@@ -216,10 +216,19 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
   const handleGenerate = () => {
     if (!portsByPart) return;
 
-    // Collect any user-anchored components that have chosen parts
+    // Seamless automatic anchoring:
+    // Any component already chosen is seamlessly anchored so the CBS solver
+    // completes the build around it and other chosen parts.
+    // If all 8 slots are already filled and were AI-generated (no manual user picks),
+    // allow a fresh re-roll across all slots.
+    const allFilled = CATEGORIES.every((c) => slots[c].chosen !== null);
+    const hasManualPicks = CATEGORIES.some((c) => slots[c].chosen && slots[c].source === 'manual');
+
     const anchors: Partial<Record<Category, Product>> = {};
     for (const cat of CATEGORIES) {
-      if (builderVM.lockedSlots[cat] && slots[cat].chosen) {
+      if (!slots[cat].chosen) continue;
+      if (allFilled && !hasManualPicks) continue;
+      if (!allFilled || slots[cat].source === 'manual') {
         anchors[cat] = slots[cat].chosen as Product;
       }
     }
@@ -402,7 +411,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     const restored = entry.chosen as Product;
     const newAlts = [...entry.alternatives];
     newAlts.splice(index, 1, restored);
-    const newSlots = { ...slots, [cat]: { chosen: newChosen, alternatives: newAlts, source: entry.source } };
+    const newSlots = { ...slots, [cat]: { chosen: newChosen, alternatives: newAlts, source: 'manual' } };
     setSlots(newSlots);
     setPartInputText((prev) => ({ ...prev, [cat]: productLabel(newChosen) }));
     syncToBuilder(cat, newChosen);
@@ -453,10 +462,15 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
   const confidenceLabel =
     confidenceScore === null ? '' : confidenceScore >= 90 ? 'Excellent match' : confidenceScore >= 75 ? 'Good balance' : confidenceScore >= 55 ? 'Workable, with caveats' : 'Needs attention';
 
-  const lockedCount = CATEGORIES.filter((c) => builderVM.lockedSlots[c] && slots[c].chosen).length;
-  const anchorSum = CATEGORIES.reduce((sum, c) => {
-    return sum + (builderVM.lockedSlots[c] && slots[c].chosen ? slots[c].chosen!.price : 0);
-  }, 0);
+  const allFilled = CATEGORIES.every((c) => slots[c].chosen !== null);
+  const hasManualPicks = CATEGORIES.some((c) => slots[c].chosen && slots[c].source === 'manual');
+  const activeAnchoredCats = CATEGORIES.filter((c) => {
+    if (!slots[c].chosen) return false;
+    if (allFilled && !hasManualPicks) return false;
+    return !allFilled || slots[c].source === 'manual';
+  });
+  const lockedCount = activeAnchoredCats.length;
+  const anchorSum = activeAnchoredCats.reduce((sum, c) => sum + (slots[c].chosen?.price ?? 0), 0);
   const anchorOverBudget = lockedCount > 0 && anchorSum > budget;
 
   const toggleExplain = async (cat: Category) => {
@@ -715,17 +729,15 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
             {catalogLoading && <p className="field-label">Loading parts…</p>}
             {anchorOverBudget && (
               <div className="anchor-warning">
-                <span>Anchored parts (₱{anchorSum.toLocaleString('en-PH')}) exceed your ₱{budget.toLocaleString('en-PH')} budget.</span>
+                <span>Selected parts (₱{anchorSum.toLocaleString('en-PH')}) exceed your ₱{budget.toLocaleString('en-PH')} budget.</span>
               </div>
             )}
             <button
               className="btn-generate"
               onClick={handleGenerate}
-              disabled={catalogLoading || lockedCount === 8}
+              disabled={catalogLoading}
             >
-              {lockedCount === 8
-                ? 'All slots anchored'
-                : lockedCount > 0
+              {lockedCount > 0 && lockedCount < 8
                 ? 'Complete Build'
                 : 'Generate Build'}
             </button>
@@ -820,21 +832,10 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
             const altKey = cat;
             const suggestions = suggestionsFor(cat);
 
-            const isLocked = Boolean(builderVM.lockedSlots[cat] && chosen);
-
             return (
               <div className="part-card" key={cat}>
                 <div className="part-header">
                   <span className="part-category">{cat}</span>
-                  {isLocked && (
-                    <span className="anchor-badge">
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '5px' }}>
-                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                      </svg>
-                      Anchored
-                    </span>
-                  )}
                 </div>
 
                 <div className="part-input-wrap">
@@ -891,25 +892,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                         <span className="part-spec">{specLineFrom(chosen.specs)}</span>
                       </div>
                       <span className="part-price">₱{chosen.price.toLocaleString('en-PH')}</span>
-                      <button
-                        type="button"
-                        className={`anchor-btn ${isLocked ? 'active' : ''}`}
-                        onClick={() => builderVM.toggleLock(cat)}
-                        title={isLocked ? 'Unlock component (allow CBS to replace)' : 'Anchor component (lock in place during CBS generation)'}
-                        aria-label={isLocked ? `Unlock ${cat}` : `Anchor ${cat}`}
-                      >
-                        {isLocked ? (
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                          </svg>
-                        ) : (
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                            <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
-                          </svg>
-                        )}
-                      </button>
                       <button className={`info-btn ${openExplain[explainKey] ? 'active' : ''}`} onClick={() => toggleExplain(cat)}>i</button>
                       {savedItemsVM && (
                         <button
@@ -1584,20 +1566,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
           display: block;
         }
 
-        .anchor-badge {
-          font-size: 11px;
-          font-weight: 600;
-          letter-spacing: 0.05em;
-          text-transform: uppercase;
-          border-radius: 999px;
-          padding: 3px 10px;
-          background: rgba(18, 0, 183, 0.25);
-          border: 1px solid rgba(255, 255, 255, 0.2);
-          color: rgba(255, 255, 255, 0.9);
-          display: inline-flex;
-          align-items: center;
-        }
-
         .part-input-wrap {
           position: relative;
         }
@@ -1713,32 +1681,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
         .info-btn-sm.active {
           background: linear-gradient(135deg, #1200B7, #5E2B4F);
           border-color: transparent;
-        }
-
-        .anchor-btn {
-          width: 28px;
-          height: 28px;
-          border-radius: 50%;
-          border: 1px solid rgba(255, 255, 255, 0.2);
-          background: rgba(255, 255, 255, 0.05);
-          color: #FFFFFF;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          cursor: pointer;
-          flex-shrink: 0;
-          transition: all 0.15s ease;
-        }
-
-        .anchor-btn:hover {
-          background: rgba(255, 255, 255, 0.12);
-          border-color: rgba(255, 255, 255, 0.35);
-        }
-
-        .anchor-btn.active {
-          background: linear-gradient(135deg, #1200B7, #5E2B4F);
-          border-color: transparent;
-          box-shadow: 0 0 10px rgba(94, 43, 79, 0.4);
         }
 
         .bookmark-btn {
