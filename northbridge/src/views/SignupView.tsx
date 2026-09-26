@@ -3,14 +3,15 @@ import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { PageId } from '../models/NavigationModel';
 import { GoogleIcon, authViewStyles } from './components/AuthShared';
 import { PasswordInput } from './components/PasswordInput';
-import { RequirementChecklist } from './components/RequirementChecklist';
+import { RequirementChecklist, ConfirmPasswordFeedback } from './components/RequirementChecklist';
 import {
   isValidEmail,
   isValidPassword,
   sanitizeName,
   MAX_NAME_LENGTH,
   PASSWORD_REQUIREMENTS,
-  EMAIL_REQUIREMENTS
+  EMAIL_REQUIREMENTS,
+  AUTH_WARNINGS
 } from '../lib/authValidation';
 
 interface SignupViewProps {
@@ -32,28 +33,28 @@ export const SignupView: React.FC<SignupViewProps> = ({ authVM, navigateTo }) =>
     e.preventDefault();
     setValidationError(null);
 
-    const trimmedEmail = email.trim();
+    const trimmedEmail = email.trim().toLowerCase();
     const trimmedFirstName = sanitizeName(firstName);
     const trimmedLastName = sanitizeName(lastName);
 
     if (!isValidEmail(trimmedEmail)) {
-      setValidationError('Enter a valid email address.');
+      setValidationError(AUTH_WARNINGS.INVALID_EMAIL);
       return;
     }
     if (!trimmedFirstName || !trimmedLastName) {
-      setValidationError('Please enter your first and last name.');
+      setValidationError(AUTH_WARNINGS.MISSING_NAME);
       return;
     }
     if (!isValidPassword(password)) {
-      setValidationError('Password does not meet all requirements below.');
+      setValidationError(AUTH_WARNINGS.PASSWORD_REQUIREMENTS);
       return;
     }
-    if (password !== confirmPassword) {
-      setValidationError('Passwords do not match.');
+    if (!confirmPassword || password !== confirmPassword) {
+      setValidationError(AUTH_WARNINGS.PASSWORDS_DONT_MATCH);
       return;
     }
     if (!agreed) {
-      setValidationError('You must agree to the Terms of Service & Privacy Policy.');
+      setValidationError(AUTH_WARNINGS.TERMS_REQUIRED);
       return;
     }
 
@@ -105,7 +106,11 @@ export const SignupView: React.FC<SignupViewProps> = ({ authVM, navigateTo }) =>
           className="auth-input"
           placeholder="example@gmail.com"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (validationError) setValidationError(null);
+            if (authVM.authError) authVM.clearAuthError();
+          }}
           required
         />
         <RequirementChecklist value={email} requirements={EMAIL_REQUIREMENTS} />
@@ -115,7 +120,10 @@ export const SignupView: React.FC<SignupViewProps> = ({ authVM, navigateTo }) =>
           id="signup-password"
           placeholder="password should be at least 8 characters"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (validationError) setValidationError(null);
+          }}
           required
         />
         <RequirementChecklist value={password} requirements={PASSWORD_REQUIREMENTS} />
@@ -123,10 +131,15 @@ export const SignupView: React.FC<SignupViewProps> = ({ authVM, navigateTo }) =>
         <label className="auth-label" htmlFor="signup-confirm-password">Confirm Password</label>
         <PasswordInput
           id="signup-confirm-password"
+          placeholder="re-enter your password"
           value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
+          onChange={(e) => {
+            setConfirmPassword(e.target.value);
+            if (validationError) setValidationError(null);
+          }}
           required
         />
+        <ConfirmPasswordFeedback password={password} confirmPassword={confirmPassword} />
 
         <div className="auth-row-between">
           <label className="auth-checkbox-row">
@@ -145,7 +158,14 @@ export const SignupView: React.FC<SignupViewProps> = ({ authVM, navigateTo }) =>
         <button
           type="submit"
           className="auth-submit"
-          disabled={submitting || !agreed || !isValidEmail(email) || !isValidPassword(password)}
+          disabled={
+            submitting ||
+            !agreed ||
+            !isValidEmail(email) ||
+            !isValidPassword(password) ||
+            !confirmPassword ||
+            password !== confirmPassword
+          }
         >
           {submitting ? 'Sending code...' : 'Verify Email'}
         </button>

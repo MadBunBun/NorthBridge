@@ -4,6 +4,7 @@ import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabaseClient';
 import { uploadImageToR2, deleteImageFromR2 } from '../lib/storageService';
 import type { AuthFlow } from '../models/AuthModel';
+import { AUTH_WARNINGS } from '../lib/authValidation';
 
 // auth-js builds AuthRetryableFetchError's message from JSON.stringify() of
 // the raw (unparsed) fetch Response for any 5xx - a Response has no
@@ -97,16 +98,38 @@ export function useAuthViewModel() {
 
   const signUp = async (email: string, password: string, firstName: string, lastName: string) => {
     setAuthError(null);
-    const { error } = await supabase.auth.signUp({
-      email,
+    const normalizedEmail = email.trim().toLowerCase();
+    const { data, error } = await supabase.auth.signUp({
+      email: normalizedEmail,
       password,
       options: { data: { first_name: firstName, last_name: lastName } }
     });
+
     if (error) {
-      setAuthError(getAuthErrorMessage(error));
+      const msg = error.message.toLowerCase();
+      if (
+        msg.includes('already') ||
+        msg.includes('registered') ||
+        msg.includes('exists') ||
+        error.status === 422
+      ) {
+        setAuthError(AUTH_WARNINGS.EMAIL_ALREADY_EXISTS);
+      } else {
+        setAuthError(getAuthErrorMessage(error));
+      }
       return false;
     }
-    setPendingEmail(email);
+
+    // When Supabase email confirmation is enabled and the email already exists in auth.users
+    // (such as from a previous Google OAuth sign-in or prior registration), GoTrue returns a dummy
+    // user object with an empty identities array. Catch this to prevent duplicate account creation
+    // and instruct the user to sign in instead.
+    if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      setAuthError(AUTH_WARNINGS.EMAIL_ALREADY_EXISTS);
+      return false;
+    }
+
+    setPendingEmail(normalizedEmail);
     setOtpFlow('signup');
     return true;
   };

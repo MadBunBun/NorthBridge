@@ -4,9 +4,9 @@ import type { PageId } from '../models/NavigationModel';
 import { authViewStyles } from './components/AuthShared';
 import { OtpInput } from './components/OtpInput';
 import { PasswordInput } from './components/PasswordInput';
-import { RequirementChecklist } from './components/RequirementChecklist';
+import { RequirementChecklist, ConfirmPasswordFeedback } from './components/RequirementChecklist';
 import { OTP_LENGTH } from '../models/AuthModel';
-import { isValidPassword, PASSWORD_REQUIREMENTS } from '../lib/authValidation';
+import { isValidPassword, PASSWORD_REQUIREMENTS, AUTH_WARNINGS } from '../lib/authValidation';
 
 interface VerifyOtpViewProps {
   authVM: ReturnType<typeof useAuthViewModel>;
@@ -82,11 +82,11 @@ export const VerifyOtpView: React.FC<VerifyOtpViewProps> = ({ authVM, navigateTo
     setPasswordError(null);
 
     if (!isValidPassword(newPassword)) {
-      setPasswordError('Password does not meet all requirements below.');
+      setPasswordError(AUTH_WARNINGS.PASSWORD_REQUIREMENTS);
       return;
     }
-    if (newPassword !== confirmNewPassword) {
-      setPasswordError('Passwords do not match.');
+    if (!confirmNewPassword || newPassword !== confirmNewPassword) {
+      setPasswordError(AUTH_WARNINGS.PASSWORDS_DONT_MATCH);
       return;
     }
 
@@ -108,7 +108,11 @@ export const VerifyOtpView: React.FC<VerifyOtpViewProps> = ({ authVM, navigateTo
             id="new-password"
             placeholder="password should be at least 8 characters"
             value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
+            onChange={(e) => {
+              setNewPassword(e.target.value);
+              if (passwordError) setPasswordError(null);
+              if (authVM.authError) authVM.clearAuthError();
+            }}
             required
           />
           <RequirementChecklist value={newPassword} requirements={PASSWORD_REQUIREMENTS} />
@@ -116,16 +120,31 @@ export const VerifyOtpView: React.FC<VerifyOtpViewProps> = ({ authVM, navigateTo
           <label className="auth-label" htmlFor="confirm-new-password">Confirm Password</label>
           <PasswordInput
             id="confirm-new-password"
+            placeholder="re-enter your password"
             value={confirmNewPassword}
-            onChange={(e) => setConfirmNewPassword(e.target.value)}
+            onChange={(e) => {
+              setConfirmNewPassword(e.target.value);
+              if (passwordError) setPasswordError(null);
+              if (authVM.authError) authVM.clearAuthError();
+            }}
             required
           />
+          <ConfirmPasswordFeedback password={newPassword} confirmPassword={confirmNewPassword} />
 
           {(passwordError || authVM.authError) && (
             <p className="auth-error">{passwordError ?? authVM.authError}</p>
           )}
 
-          <button type="submit" className="auth-submit" disabled={submitting || !isValidPassword(newPassword)}>
+          <button
+            type="submit"
+            className="auth-submit"
+            disabled={
+              submitting ||
+              !isValidPassword(newPassword) ||
+              !confirmNewPassword ||
+              newPassword !== confirmNewPassword
+            }
+          >
             {submitting ? 'Changing password...' : 'Change Password'}
           </button>
         </form>

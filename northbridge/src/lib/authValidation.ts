@@ -32,3 +32,17 @@ export const EMAIL_REQUIREMENTS: FieldRequirement[] = [
   { key: 'at', label: 'Contains @', test: (e) => e.includes('@') },
   { key: 'format', label: 'Valid format (name@example.com)', test: (e) => isValidEmail(e) }
 ];
+
+export function doPasswordsMatch(password: string, confirm: string): boolean {
+  return password.length > 0 && password === confirm;
+}
+
+export const AUTH_WARNINGS = {
+  INVALID_EMAIL: 'Enter a valid email address.',
+  MISSING_NAME: 'Please enter your first and last name.',
+  PASSWORD_REQUIREMENTS: 'Password does not meet all requirements below.',
+  PASSWORDS_DONT_MATCH: 'Passwords do not match.',
+  TERMS_REQUIRED: 'You must agree to the Terms of Service & Privacy Policy.',
+  EMAIL_ALREADY_EXISTS: 'An account with this email already exists. If you signed in with Google before, please use Google sign-in or log in.',
+} as const;
+

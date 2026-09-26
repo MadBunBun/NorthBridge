@@ -23,3 +23,26 @@ export const RequirementChecklist: React.FC<RequirementChecklistProps> = ({ valu
     </ul>
   );
 };
+
+interface ConfirmPasswordFeedbackProps {
+  password: string;
+  confirmPassword: string;
+}
+
+export const ConfirmPasswordFeedback: React.FC<ConfirmPasswordFeedbackProps> = ({
+  password,
+  confirmPassword,
+}) => {
+  if (!confirmPassword) return null;
+
+  const matches = Boolean(password && confirmPassword === password);
+
+  return (
+    <ul className="requirement-list confirm-password-feedback">
+      <li className={matches ? 'requirement-met' : 'requirement-unmet'}>
+        <span className="requirement-icon">{matches ? '✓' : '✕'}</span>
+        {matches ? 'Passwords match' : 'Passwords do not match'}
+      </li>
+    </ul>
+  );
+};
