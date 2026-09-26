@@ -555,8 +555,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
   const [customFeatures, setCustomFeatures] = useState<CustomFeatureRow[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [recroppingLoading, setRecroppingLoading] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [showCropModal, setShowCropModal] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   const [importing, setImporting] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
@@ -676,10 +678,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
     setCustomFeatures([]);
     setImageError(null);
     setUploadingImage(false);
+    setRecroppingLoading(false);
     setCropFile(null);
     setShowCropModal(false);
     setSubmitError(null);
     setEditingId(null);
+    if (imageInputRef.current) imageInputRef.current.value = '';
   };
 
   const openAddModal = () => {
@@ -722,6 +726,10 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
     );
     setImageError(null);
     setUploadingImage(false);
+    setRecroppingLoading(false);
+    setCropFile(null);
+    setShowCropModal(false);
+    if (imageInputRef.current) imageInputRef.current.value = '';
     setShowModal(true);
   };
 
@@ -762,7 +770,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
       const result = await uploadImageToR2(croppedFile, 'products', { skipCrop: true });
       setForm((prev) => ({ ...prev, imageUrl: result.publicUrl }));
       setShowCropModal(false);
-      setCropFile(null);
+      setCropFile(croppedFile);
     } catch (err: any) {
       console.error('[AdminProducts] Image upload failed:', err);
       setImageError(err.message || 'Failed to upload image to Cloudflare R2.');
@@ -774,7 +782,52 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
   const handleCloseCropModal = () => {
     if (uploadingImage) return;
     setShowCropModal(false);
-    setCropFile(null);
+  };
+
+  const handleRecropClick = async () => {
+    if (!form.imageUrl || uploadingImage || recroppingLoading) return;
+
+    if (cropFile) {
+      setShowCropModal(true);
+      return;
+    }
+
+    try {
+      setRecroppingLoading(true);
+      setImageError(null);
+
+      const targetUrl = resolveStorageUrl(form.imageUrl) || form.imageUrl;
+      const res = await fetch(targetUrl);
+      if (!res.ok) {
+        throw new Error(`Failed to load image (${res.status} ${res.statusText})`);
+      }
+      const blob = await res.blob();
+
+      let filename = 'product-image.webp';
+      try {
+        const urlObj = new URL(targetUrl, window.location.href);
+        const keyParam = urlObj.searchParams.get('key');
+        if (keyParam) {
+          filename = keyParam.split('/').pop() || filename;
+        } else {
+          filename = urlObj.pathname.split('/').pop() || filename;
+        }
+      } catch {
+        // fallback
+      }
+      if (!filename.includes('.')) {
+        filename += '.webp';
+      }
+
+      const file = new File([blob], filename, { type: blob.type || 'image/webp' });
+      setCropFile(file);
+      setShowCropModal(true);
+    } catch (err: any) {
+      console.error('[AdminProducts] Failed to load image for recrop:', err);
+      setImageError('Could not load the current image for recropping. You can upload a new image instead.');
+    } finally {
+      setRecroppingLoading(false);
+    }
   };
 
   const addCustomSpecRow = () => {
@@ -1178,32 +1231,112 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
               </div>
 
               <div className="upload-image-wrapper">
-                <label className={`upload-image-box${uploadingImage ? ' uploading' : ''}`}>
-                  <input type="file" accept="image/*" onChange={handleImageSelect} hidden disabled={uploadingImage} />
-                  {uploadingImage ? (
-                    <span className="upload-image-btn">Uploading to R2…</span>
-                  ) : form.imageUrl ? (
-                    <div className="upload-image-preview-wrap">
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageSelect}
+                  hidden
+                  disabled={uploadingImage || recroppingLoading}
+                />
+
+                {form.imageUrl ? (
+                  <div className="upload-image-preview-container">
+                    <div
+                      className={`upload-image-box has-image${uploadingImage ? ' uploading' : ''}`}
+                      onClick={handleRecropClick}
+                      role="button"
+                      tabIndex={0}
+                      title="Click to re-crop this image"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleRecropClick();
+                        }
+                      }}
+                    >
                       <img src={form.imageUrl} alt="Product preview" className="upload-image-preview" />
                       <div className="upload-image-overlay">
-                        <span>Change / Re-crop Image</span>
+                        <span className="overlay-badge">
+                          <CropIcon /> Click to Re-crop
+                        </span>
                       </div>
+                      {uploadingImage && (
+                        <div className="upload-image-loading-overlay">
+                          <span className="btn-spinner" />
+                          <span>Uploading to R2…</span>
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <span className="upload-image-btn">Upload Image</span>
-                  )}
-                </label>
-                {form.imageUrl && !uploadingImage && (
-                  <button
-                    type="button"
-                    className="upload-image-clear-btn"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setForm((prev) => ({ ...prev, imageUrl: null }));
+
+                    <div className="upload-image-actions">
+                      <button
+                        type="button"
+                        className="btn-image-action btn-recrop"
+                        onClick={handleRecropClick}
+                        disabled={uploadingImage || recroppingLoading}
+                        title="Adjust framing, pan, or zoom of this image"
+                      >
+                        {recroppingLoading ? (
+                          <>
+                            <span className="btn-spinner" /> Loading…
+                          </>
+                        ) : (
+                          <>
+                            <CropIcon /> Re-crop Image
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn-image-action btn-change"
+                        onClick={() => imageInputRef.current?.click()}
+                        disabled={uploadingImage || recroppingLoading}
+                        title="Upload a different image file"
+                      >
+                        <ReplaceImageIcon /> Change Image
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn-image-action btn-remove"
+                        onClick={() => {
+                          setForm((prev) => ({ ...prev, imageUrl: null }));
+                          setCropFile(null);
+                          if (imageInputRef.current) imageInputRef.current.value = '';
+                        }}
+                        disabled={uploadingImage || recroppingLoading}
+                        title="Remove product image"
+                      >
+                        <TrashIcon /> Remove
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className={`upload-image-box empty${uploadingImage ? ' uploading' : ''}`}
+                    onClick={() => !uploadingImage && imageInputRef.current?.click()}
+                    role="button"
+                    tabIndex={0}
+                    title="Click to select an image"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        imageInputRef.current?.click();
+                      }
                     }}
                   >
-                    Remove Image
-                  </button>
+                    {uploadingImage ? (
+                      <span className="upload-image-btn">
+                        <span className="btn-spinner" style={{ marginRight: 6 }} /> Uploading to R2…
+                      </span>
+                    ) : (
+                      <span className="upload-image-btn">
+                        <UploadPhotoIcon /> Upload Image
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
               <p className="upload-image-hint">JPG, PNG, or WebP (max 25MB). Choose an image to manually crop to 16:9.</p>
@@ -1418,6 +1551,38 @@ const UploadIcon: React.FC = () => (
     <path d="M12 3v12" strokeLinecap="round" strokeLinejoin="round" />
     <path d="M7 8l5-5 5 5" strokeLinecap="round" strokeLinejoin="round" />
     <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const CropIcon: React.FC = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6.13 1L6 16a2 2 0 0 0 2 2h15" />
+    <path d="M1 6.13L16 6a2 2 0 0 1 2 2v15" />
+  </svg>
+);
+
+const ReplaceImageIcon: React.FC = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7" />
+    <line x1="16" y1="5" x2="22" y2="5" />
+    <line x1="19" y1="2" x2="19" y2="8" />
+    <circle cx="9" cy="9" r="2" />
+    <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+  </svg>
+);
+
+const TrashIcon: React.FC = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="3 6 5 6 21 6" />
+    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+  </svg>
+);
+
+const UploadPhotoIcon: React.FC = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+    <circle cx="9" cy="9" r="2" />
+    <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
   </svg>
 );
 
@@ -1895,9 +2060,6 @@ const adminProductsStyles = `
   }
 
   .upload-image-wrapper {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
     margin-bottom: 8px;
   }
 
@@ -1908,16 +2070,33 @@ const adminProductsStyles = `
     width: 100%;
     aspect-ratio: 16 / 9;
     border-radius: 14px;
-    background: #3A3A42;
+    background: #181522;
     overflow: hidden;
     cursor: pointer;
     position: relative;
+    user-select: none;
   }
 
-  .upload-image-preview-wrap {
-    position: relative;
+  .upload-image-box.empty {
+    border: 1px dashed rgba(255, 255, 255, 0.25);
+    background: rgba(255, 255, 255, 0.03);
+    transition: all 0.2s ease;
+  }
+
+  .upload-image-box.empty:hover:not(.uploading) {
+    border-color: #6366f1;
+    background: rgba(99, 102, 241, 0.06);
+  }
+
+  .upload-image-box.has-image {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+
+  .upload-image-preview-container {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
     width: 100%;
-    height: 100%;
   }
 
   .upload-image-preview {
@@ -1930,45 +2109,132 @@ const adminProductsStyles = `
   .upload-image-overlay {
     position: absolute;
     inset: 0;
-    background: rgba(0, 0, 0, 0.55);
+    background: rgba(0, 0, 0, 0.52);
     display: flex;
     align-items: center;
     justify-content: center;
     opacity: 0;
     transition: opacity 0.2s ease;
-    color: #FFFFFF;
-    font-size: 13px;
-    font-weight: 600;
   }
 
   .upload-image-box:hover .upload-image-overlay {
     opacity: 1;
   }
 
-  .upload-image-clear-btn {
-    align-self: flex-end;
-    background: transparent;
-    border: none;
-    color: rgba(248, 113, 113, 0.85);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    padding: 2px 4px;
-    transition: color 0.15s ease;
+  .overlay-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(11, 7, 20, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    padding: 8px 18px;
+    border-radius: 999px;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    font-size: 13px;
+    font-weight: 600;
+    color: #FFFFFF;
+    pointer-events: none;
   }
 
-  .upload-image-clear-btn:hover {
+  .upload-image-loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .upload-image-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .btn-image-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    border: 1px solid transparent;
+  }
+
+  .btn-recrop {
+    background: rgba(99, 102, 241, 0.16);
+    border-color: rgba(99, 102, 241, 0.45);
+    color: #a5b4fc;
+  }
+
+  .btn-recrop:hover:not(:disabled) {
+    background: rgba(99, 102, 241, 0.3);
+    border-color: rgba(99, 102, 241, 0.7);
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(99, 102, 241, 0.25);
+  }
+
+  .btn-change {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .btn-change:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.28);
+    color: #ffffff;
+  }
+
+  .btn-remove {
+    background: rgba(248, 113, 113, 0.08);
+    border-color: rgba(248, 113, 113, 0.25);
     color: #f87171;
-    text-decoration: underline;
+    margin-left: auto;
+  }
+
+  .btn-remove:hover:not(:disabled) {
+    background: rgba(248, 113, 113, 0.18);
+    border-color: rgba(248, 113, 113, 0.45);
+    color: #fca5a5;
+  }
+
+  .btn-image-action:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
   .upload-image-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     background: rgba(255, 255, 255, 0.85);
     color: #111;
     font-size: 13px;
     font-weight: 600;
     padding: 10px 22px;
     border-radius: 8px;
+    cursor: pointer;
+  }
+
+  .btn-spinner {
+    width: 13px;
+    height: 13px;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-top-color: #ffffff;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    display: inline-block;
   }
 
   .upload-image-hint {

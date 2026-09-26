@@ -44,10 +44,14 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     setImageSrc(url);
 
     const img = new Image();
+    img.crossOrigin = 'anonymous';
     img.onload = () => {
       setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
     };
     img.src = url;
+    if (img.complete && img.naturalWidth) {
+      setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
+    }
 
     return () => {
       URL.revokeObjectURL(url);
@@ -264,6 +268,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                 ref={imgRef}
                 src={imageSrc}
                 alt="Source to crop"
+                crossOrigin="anonymous"
                 className="crop-source-image"
                 draggable={false}
                 style={{
