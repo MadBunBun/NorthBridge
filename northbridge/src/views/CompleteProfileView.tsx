@@ -2,7 +2,15 @@ import React, { useState } from 'react';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { PageId } from '../models/NavigationModel';
 import { authViewStyles } from './components/AuthShared';
-import { sanitizeName, MAX_NAME_LENGTH } from '../lib/authValidation';
+import { PasswordInput } from './components/PasswordInput';
+import { RequirementChecklist, ConfirmPasswordFeedback } from './components/RequirementChecklist';
+import {
+  sanitizeName,
+  MAX_NAME_LENGTH,
+  isValidPassword,
+  PASSWORD_REQUIREMENTS,
+  AUTH_WARNINGS
+} from '../lib/authValidation';
 
 interface CompleteProfileViewProps {
   authVM: ReturnType<typeof useAuthViewModel>;
@@ -25,15 +33,15 @@ export const CompleteProfileView: React.FC<CompleteProfileViewProps> = ({ authVM
     const trimmedLastName = sanitizeName(lastName);
 
     if (!trimmedFirstName || !trimmedLastName) {
-      setValidationError('Please enter your first and last name.');
+      setValidationError(AUTH_WARNINGS.MISSING_NAME);
       return;
     }
-    if (password && password.length < 8) {
-      setValidationError('Password should be at least 8 characters.');
+    if (password && !isValidPassword(password)) {
+      setValidationError(AUTH_WARNINGS.PASSWORD_REQUIREMENTS);
       return;
     }
-    if (password && password !== confirmPassword) {
-      setValidationError('Passwords do not match.');
+    if (password && (!confirmPassword || password !== confirmPassword)) {
+      setValidationError(AUTH_WARNINGS.PASSWORDS_DONT_MATCH);
       return;
     }
 
@@ -61,7 +69,11 @@ export const CompleteProfileView: React.FC<CompleteProfileViewProps> = ({ authVM
               className="auth-input"
               placeholder="John"
               value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
+              onChange={(e) => {
+                setFirstName(e.target.value);
+                if (validationError) setValidationError(null);
+                if (authVM.authError) authVM.clearAuthError();
+              }}
               maxLength={MAX_NAME_LENGTH}
               required
             />
@@ -74,7 +86,11 @@ export const CompleteProfileView: React.FC<CompleteProfileViewProps> = ({ authVM
               className="auth-input"
               placeholder="Doe"
               value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
+              onChange={(e) => {
+                setLastName(e.target.value);
+                if (validationError) setValidationError(null);
+                if (authVM.authError) authVM.clearAuthError();
+              }}
               maxLength={MAX_NAME_LENGTH}
               required
             />
@@ -82,30 +98,50 @@ export const CompleteProfileView: React.FC<CompleteProfileViewProps> = ({ authVM
         </div>
 
         <label className="auth-label" htmlFor="profile-password">Password (optional)</label>
-        <input
+        <PasswordInput
           id="profile-password"
-          type="password"
-          className="auth-input"
           placeholder="leave blank to keep using Google sign-in only"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (validationError) setValidationError(null);
+            if (authVM.authError) authVM.clearAuthError();
+          }}
         />
+        {Boolean(password) && (
+          <RequirementChecklist value={password} requirements={PASSWORD_REQUIREMENTS} />
+        )}
 
         <label className="auth-label" htmlFor="profile-confirm-password">Confirm Password</label>
-        <input
+        <PasswordInput
           id="profile-confirm-password"
-          type="password"
-          className="auth-input"
+          placeholder="re-enter your password"
           value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
+          onChange={(e) => {
+            setConfirmPassword(e.target.value);
+            if (validationError) setValidationError(null);
+            if (authVM.authError) authVM.clearAuthError();
+          }}
           disabled={!password}
         />
+        {Boolean(password) && (
+          <ConfirmPasswordFeedback password={password} confirmPassword={confirmPassword} />
+        )}
 
         {(validationError || authVM.authError) && (
           <p className="auth-error">{validationError ?? authVM.authError}</p>
         )}
 
-        <button type="submit" className="auth-submit" disabled={submitting}>
+        <button
+          type="submit"
+          className="auth-submit"
+          disabled={
+            submitting ||
+            !firstName.trim() ||
+            !lastName.trim() ||
+            (Boolean(password) && (!isValidPassword(password) || !confirmPassword || password !== confirmPassword))
+          }
+        >
           {submitting ? 'Saving...' : 'Save and continue'}
         </button>
 

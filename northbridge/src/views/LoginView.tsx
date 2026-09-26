@@ -3,7 +3,7 @@ import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { PageId } from '../models/NavigationModel';
 import { GoogleIcon, authViewStyles } from './components/AuthShared';
 import { PasswordInput } from './components/PasswordInput';
-import { isValidEmail } from '../lib/authValidation';
+import { isValidEmail, AUTH_WARNINGS } from '../lib/authValidation';
 
 interface LoginViewProps {
   authVM: ReturnType<typeof useAuthViewModel>;
@@ -22,7 +22,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ authVM, navigateTo }) => {
 
     const trimmedEmail = email.trim();
     if (!isValidEmail(trimmedEmail)) {
-      setValidationError('Enter a valid email address.');
+      setValidationError(AUTH_WARNINGS.INVALID_EMAIL);
       return;
     }
 

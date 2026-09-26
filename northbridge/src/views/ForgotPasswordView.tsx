@@ -3,7 +3,7 @@ import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { PageId } from '../models/NavigationModel';
 import { authViewStyles } from './components/AuthShared';
 import { RequirementChecklist } from './components/RequirementChecklist';
-import { isValidEmail, EMAIL_REQUIREMENTS } from '../lib/authValidation';
+import { isValidEmail, EMAIL_REQUIREMENTS, AUTH_WARNINGS } from '../lib/authValidation';
 
 interface ForgotPasswordViewProps {
   authVM: ReturnType<typeof useAuthViewModel>;
@@ -21,7 +21,7 @@ export const ForgotPasswordView: React.FC<ForgotPasswordViewProps> = ({ authVM, 
 
     const trimmedEmail = email.trim();
     if (!isValidEmail(trimmedEmail)) {
-      setValidationError('Enter a valid email address.');
+      setValidationError(AUTH_WARNINGS.INVALID_EMAIL);
       return;
     }
 

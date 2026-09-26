@@ -147,6 +147,10 @@ export const authViewStyles = `
     color: #4ADE80;
   }
 
+  .requirement-list li.requirement-unmet {
+    color: #FF6B6B;
+  }
+
   .requirement-icon {
     width: 14px;
     text-align: center;
