@@ -93,12 +93,27 @@ const CATEGORY_SPEC_FIELDS: Record<string, string[]> = {
   Other: [],
 };
 
-type SortOption = 'newest' | 'name-asc' | 'name-desc' | 'price-asc' | 'price-desc' | 'stock-asc' | 'stock-desc';
+type SortOption =
+  | 'newest'
+  | 'name-asc'
+  | 'name-desc'
+  | 'category-asc'
+  | 'category-desc'
+  | 'status-asc'
+  | 'status-desc'
+  | 'price-asc'
+  | 'price-desc'
+  | 'stock-asc'
+  | 'stock-desc';
 
 const SORT_LABELS: Record<SortOption, string> = {
   newest: 'Newest',
   'name-asc': 'Name (A–Z)',
   'name-desc': 'Name (Z–A)',
+  'category-asc': 'Product Type (A–Z)',
+  'category-desc': 'Product Type (Z–A)',
+  'status-asc': 'Status (Published first)',
+  'status-desc': 'Status (Draft first)',
   'price-asc': 'Price (Low to High)',
   'price-desc': 'Price (High to Low)',
   'stock-asc': 'Stock (Low to High)',
@@ -629,6 +644,18 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
       case 'name-desc':
         sorted.sort((a, b) => b.name.localeCompare(a.name));
         break;
+      case 'category-asc':
+        sorted.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+        break;
+      case 'category-desc':
+        sorted.sort((a, b) => b.category.localeCompare(a.category) || a.name.localeCompare(b.name));
+        break;
+      case 'status-asc':
+        sorted.sort((a, b) => (Number(b.isPublished) - Number(a.isPublished)) || a.name.localeCompare(b.name));
+        break;
+      case 'status-desc':
+        sorted.sort((a, b) => (Number(a.isPublished) - Number(b.isPublished)) || a.name.localeCompare(b.name));
+        break;
       case 'price-asc':
         sorted.sort((a, b) => a.price - b.price);
         break;
@@ -648,6 +675,26 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
     }
     return sorted;
   }, [products, query, sortBy]);
+
+  const handleSortClick = (field: 'name' | 'category' | 'status' | 'price' | 'stock') => {
+    switch (field) {
+      case 'category':
+        setSortBy((prev) => (prev === 'category-asc' ? 'category-desc' : 'category-asc'));
+        break;
+      case 'status':
+        setSortBy((prev) => (prev === 'status-asc' ? 'status-desc' : 'status-asc'));
+        break;
+      case 'name':
+        setSortBy((prev) => (prev === 'name-asc' ? 'name-desc' : 'name-asc'));
+        break;
+      case 'price':
+        setSortBy((prev) => (prev === 'price-asc' ? 'price-desc' : 'price-asc'));
+        break;
+      case 'stock':
+        setSortBy((prev) => (prev === 'stock-asc' ? 'stock-desc' : 'stock-asc'));
+        break;
+    }
+  };
 
   const [page, setPage] = useState(1);
   useEffect(() => {
@@ -1122,12 +1169,67 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
               />
             </span>
             <span className="col-code">CODE</span>
-            <span className="col-name">NAME</span>
-            <span className="col-category">CATEGORY</span>
+            <span
+              className={`col-name col-sortable${sortBy === 'name-asc' || sortBy === 'name-desc' ? ' active' : ''}`}
+              onClick={() => handleSortClick('name')}
+              title="Sort by Name"
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && handleSortClick('name')}
+            >
+              NAME
+              {sortBy === 'name-asc' && <SortArrowIcon direction="asc" />}
+              {sortBy === 'name-desc' && <SortArrowIcon direction="desc" />}
+            </span>
+            <span
+              className={`col-category col-sortable${sortBy === 'category-asc' || sortBy === 'category-desc' ? ' active' : ''}`}
+              onClick={() => handleSortClick('category')}
+              title="Sort by Product Type / Category"
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && handleSortClick('category')}
+            >
+              CATEGORY
+              {sortBy === 'category-asc' && <SortArrowIcon direction="asc" />}
+              {sortBy === 'category-desc' && <SortArrowIcon direction="desc" />}
+            </span>
             <span className="col-brand">BRAND</span>
-            <span className="col-price">PRICE</span>
-            <span className="col-stock">STOCK</span>
-            <span className="col-status">STATUS</span>
+            <span
+              className={`col-price col-sortable${sortBy === 'price-asc' || sortBy === 'price-desc' ? ' active' : ''}`}
+              onClick={() => handleSortClick('price')}
+              title="Sort by Price"
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && handleSortClick('price')}
+            >
+              PRICE
+              {sortBy === 'price-asc' && <SortArrowIcon direction="asc" />}
+              {sortBy === 'price-desc' && <SortArrowIcon direction="desc" />}
+            </span>
+            <span
+              className={`col-stock col-sortable${sortBy === 'stock-asc' || sortBy === 'stock-desc' ? ' active' : ''}`}
+              onClick={() => handleSortClick('stock')}
+              title="Sort by Stock"
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && handleSortClick('stock')}
+            >
+              STOCK
+              {sortBy === 'stock-asc' && <SortArrowIcon direction="asc" />}
+              {sortBy === 'stock-desc' && <SortArrowIcon direction="desc" />}
+            </span>
+            <span
+              className={`col-status col-sortable${sortBy === 'status-asc' || sortBy === 'status-desc' ? ' active' : ''}`}
+              onClick={() => handleSortClick('status')}
+              title="Sort by Status (Published / Draft)"
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && handleSortClick('status')}
+            >
+              STATUS
+              {sortBy === 'status-asc' && <SortArrowIcon direction="asc" />}
+              {sortBy === 'status-desc' && <SortArrowIcon direction="desc" />}
+            </span>
             <span className="col-actions">ACTIONS</span>
           </div>
 
@@ -1586,6 +1688,22 @@ const UploadPhotoIcon: React.FC = () => (
   </svg>
 );
 
+const SortArrowIcon: React.FC<{ direction: 'asc' | 'desc' }> = ({ direction }) => (
+  <svg
+    width="11"
+    height="11"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="sort-arrow-icon"
+  >
+    {direction === 'asc' ? <path d="M18 15l-6-6-6 6" /> : <path d="M6 9l6 6 6-6" />}
+  </svg>
+);
+
 const adminProductsStyles = `
   .admin-products {
     position: relative;
@@ -1858,6 +1976,28 @@ const adminProductsStyles = `
     font-weight: 600;
     letter-spacing: 0.04em;
     color: rgba(255, 255, 255, 0.4);
+  }
+
+  .products-table-head .col-sortable {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.15s ease;
+  }
+
+  .products-table-head .col-sortable:hover {
+    color: rgba(255, 255, 255, 0.85);
+  }
+
+  .products-table-head .col-sortable.active {
+    color: #6FB8FF;
+  }
+
+  .sort-arrow-icon {
+    display: inline-block;
+    flex-shrink: 0;
   }
 
   .products-table-row {
