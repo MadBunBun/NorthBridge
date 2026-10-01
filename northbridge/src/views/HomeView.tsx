@@ -8,42 +8,24 @@ interface HomeViewProps {
   navigateTo: (page: PageId) => void;
 }
 
-const FEATURES = [
+const HOW_IT_WORKS = [
   {
-    tag: '01 · Explains',
+    num: 1,
     title: 'AI guide & support',
     desc: 'Every recommended part has an info button that explains, in plain language, why it was picked for your build.',
   },
   {
-    tag: '02 · Suggests',
+    num: 2,
     title: 'Alternative picks',
     desc: "Don't like the pick? Each slot comes with three ranked alternatives you can swap in with one click.",
   },
   {
-    tag: '03 · Predicts',
+    num: 3,
     title: 'Performance estimator',
     desc: 'Get an estimated performance score for any CPU + GPU pairing, before you commit.',
   },
 ];
-
-const STEPS = [
-  {
-    num: 1,
-    title: 'Set your preference & use case',
-    desc: "Tell the recommender what you're building for and how much you want to spend.",
-  },
-  {
-    num: 2,
-    title: 'Get a full recommendation',
-    desc: 'Every slot is filled with a reasoned pick, backed by an explanation and three alternatives.',
-  },
-  {
-    num: 3,
-    title: 'Ask the AI, refine, save',
-    desc: 'Chat with NorthBridge AI in the corner any time you want a second opinion.',
-  },
-];
-
+//comment lang for vercel
 export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
   const [heroImage, setHeroImage] = useState<string | null>(getCachedSiteContent().homeHeroImage);
 
@@ -91,6 +73,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           </div>
         </div>
 
+        {/* Fixed-size frame: the admin's image fills it and is cropped to fit */}
         <div className="hero-visual">
           <img
             src={heroImage || heroDefaultImage}
@@ -100,26 +83,67 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
         </div>
       </section>
 
-      <section className="features">
-        {FEATURES.map((f) => (
-          <div className="feature-card" key={f.tag}>
-            <span className="feature-tag">{f.tag}</span>
-            <h3 className="feature-title">{f.title}</h3>
-            <p className="feature-desc">{f.desc}</p>
-          </div>
-        ))}
-      </section>
-
       <section className="how-it-works">
         <h2 className="section-title">How it works</h2>
         <div className="steps">
-          {STEPS.map((s) => (
+          {HOW_IT_WORKS.map((s) => (
             <div className="step-card" key={s.num}>
               <span className="step-number">{s.num}</span>
               <h3 className="step-title">{s.title}</h3>
               <p className="step-desc">{s.desc}</p>
             </div>
           ))}
+        </div>
+      </section>
+
+      <section className="about-us">
+        <h2 className="section-title">About Us</h2>
+        <div className="feature-card about-card">
+          <p className="feature-desc">
+            We understand the role computers play today. Computer systems are vital for both
+            business and personal needs, and we specialize in providing advanced, reliable systems,
+            installing effective software, and delivering ongoing, top-notch service. Our systems,
+            service, and consulting capabilities are key to high performance and reliability,
+            ensuring maximum productivity, profitability, and peace of mind.
+          </p>
+          <p className="feature-desc">
+            Computerization has maximized and optimized the manpower and expenditure capabilities of
+            every company, bridging worldwide business and even families while keeping life
+            convenient and up to date with technology. With our center of operations in Quezon
+            City, Gilmore IT and Computer Peripheral Equipment Trading has remained steadfast in
+            responding to consumers’ computer demands despite stiff competition and new
+            competitors. We supply brand new computer desktops and parts, laptops, monitors,
+            printers, servers, workstations, networking, CCTVs, and all accessories and services in
+            the Gilmore area.
+          </p>
+        </div>
+      </section>
+
+      <section className="features">
+        <div className="feature-card">
+          <h3 className="feature-title">Mission</h3>
+          <p className="feature-desc">
+            Is to provide high quality products that combine performance with value pricing while
+            establishing a successful relationship with our customer’s.
+          </p>
+        </div>
+
+        <div className="feature-card">
+          <h3 className="feature-title">Vision</h3>
+          <p className="feature-desc">
+            Is to gain recognition as one of the Top Retail Store of quality computer and computer
+            peripherals that is constantly Striving to meet the expected demands of our customer.
+          </p>
+        </div>
+
+        <div className="feature-card">
+          <h3 className="feature-title">Core Values</h3>
+          <ul className="values-list">
+            <li>Honesty and Integrity</li>
+            <li>Excellent Execution</li>
+            <li>Workforce Commitment</li>
+            <li>Customer’s Success</li>
+          </ul>
         </div>
       </section>
 
@@ -131,7 +155,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           color: #FFFFFF;
           box-sizing: border-box;
           padding: 0 64px 96px;
-          /* background-image/size/position/repeat/attachment removed from here */
         }
 
         .home-views::before {
@@ -145,6 +168,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           background-repeat: no-repeat;
         }
 
+        /* ---------- Hero: 50% text / 50% image ---------- */
         .hero {
           display: flex;
           align-items: center;
@@ -154,27 +178,29 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
         }
 
         .hero-copy {
-          max-width: 680px;   /* was 560px — more room for "Calculate Performance." to fit one line */
+          flex: 1 1 0;
+          min-width: 0;
           text-align: left;
         }
 
         .hero-visual {
-          flex: 0 0 600px;    /* was flex: 1 — fixed slimmer width instead of growing */
-          min-height: 450px;
+          position: relative;
+          flex: 1 1 0;
+          min-width: 0;
+          aspect-ratio: 16 / 10;   /* the frame keeps its shape at every screen size */
           border-radius: 24px;
           background: linear-gradient(135deg, rgba(18, 0, 183, 0.1), rgba(94, 43, 79, 0.1));
           border: 1px solid rgba(255, 255, 255, 0.12);
           overflow: hidden;
-          display: flex;
-          align-items: center;
-          justify-content: center;
         }
 
         .hero-visual-img {
+          position: absolute;
+          inset: 0;
           width: 100%;
           height: 100%;
-          min-height: 450px;
-          object-fit: cover;
+          object-fit: cover;     /* the uploaded image adjusts to the frame */
+          object-position: center;
           display: block;
         }
 
@@ -182,6 +208,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           display: inline-flex;
           align-items: center;
           gap: 8px;
+          max-width: 100%;
           font-size: 12px;
           font-weight: 500;
           letter-spacing: 0.08em;
@@ -218,15 +245,17 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
         .hero-actions {
           display: flex;
           justify-content: flex-start;
-          gap: 20px;          /* was 16px — spreads the two buttons further apart */
+          gap: 16px;
           flex-wrap: wrap;
         }
 
         .btn {
+          flex: 1 1 220px;       /* side by side when there's room, stacked when not */
+          min-width: 0;
+          font-family: inherit;
           font-size: 18px;
           font-weight: 500;
-          padding: 16px 28px;
-          min-width: 330px;      /* set both buttons to at least this wide */
+          padding: 16px 24px;
           text-align: center;
           border-radius: 999px;
           border: none;
@@ -244,11 +273,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           color: #FFFFFF;
         }
 
+        /* ---------- Mission / Vision / Core Values ---------- */
         .features {
           display: grid;
           grid-template-columns: repeat(3, 1fr);
           gap: 24px;
-          padding: 0px 0 80px;
+          padding: 0 0 80px;
         }
 
         .feature-card {
@@ -256,14 +286,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           border: 1px solid rgba(255, 255, 255, 0.12);
           border-radius: 16px;
           padding: 32px;
-        }
-
-        .feature-tag {
-          display: block;
-          font-size: 12px;
-          font-weight: 500;
-          color: #FFFFFF;
-          margin-bottom: 16px;
         }
 
         .feature-title {
@@ -275,18 +297,30 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
         .feature-desc {
           font-size: 18px;
           font-weight: 400;
+          line-height: 1.6;
           color: rgba(255, 255, 255, 0.7);
           margin: 0;
         }
 
+        .values-list {
+          margin: 0;
+          padding-left: 22px;
+          font-size: 18px;
+          font-weight: 400;
+          line-height: 1.8;
+          color: rgba(255, 255, 255, 0.7);
+          list-style: disc;
+        }
+
+        /* ---------- How it works ---------- */
         .how-it-works {
-          padding: 0px 0 64px;
+          padding: 0 0 64px;
         }
 
         .section-title {
           font-size: 64px;
           font-weight: 700;
-          margin: 0 0 40px;
+          margin: 0 0 20px;
         }
 
         .steps {
@@ -324,23 +358,156 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
         .step-desc {
           font-size: 18px;
           font-weight: 400;
+          line-height: 1.6;
           color: rgba(255, 255, 255, 0.7);
           margin: 0;
         }
 
+        /* ---------- About Us ---------- */
+        .about-us {
+          padding: 0 0 25px;
+        }
+
+        .about-card .feature-desc + .feature-desc {
+          margin-top: 16px;
+        }
+
+        /* ---------- Smaller desktops: keep the hero title from wrapping awkwardly in a 50% column ---------- */
+        @media (max-width: 1400px) {
+          .hero-title {
+            font-size: 48px;
+          }
+        }
+
+        /* ---------- Tablet: stack everything ---------- */
         @media (max-width: 960px) {
+          .home-views {
+            padding: 0 32px 72px;
+          }
+
           .hero {
             flex-direction: column;
+            align-items: stretch;
+            gap: 32px;
+            padding: 32px 0 48px;
           }
+
           .hero-copy {
+            flex: none;
             text-align: center;
           }
+
           .hero-actions {
             justify-content: center;
           }
-          .features,
+
+          .hero-visual {
+            flex: none;
+            width: 100%;
+          }
+
+          .features {
+            grid-template-columns: 1fr;
+            padding-bottom: 56px;
+          }
+
           .steps {
             grid-template-columns: 1fr;
+            gap: 28px;
+          }
+
+          .section-title {
+            font-size: 48px;
+            margin-bottom: 28px;
+          }
+        }
+
+        /* ---------- Mobile font sizes: 12 / 15 / 18 / 24 / 32 ---------- */
+        @media (max-width: 600px) {
+          .home-views {
+            padding: 0 20px 56px;
+          }
+
+          .hero {
+            padding: 24px 0 40px;
+            gap: 28px;
+          }
+
+          .hero-visual {
+            border-radius: 16px;
+          }
+
+          .eyebrow {
+            font-size: 10px;
+            margin-bottom: 20px;
+          }
+
+          .hero-title {
+            font-size: 32px;
+            margin-bottom: 16px;
+          }
+
+          .hero-desc {
+            font-size: 12px;
+            margin-bottom: 24px;
+          }
+
+          .hero-actions {
+            flex-direction: row;
+            flex-wrap: nowrap;
+            gap: 10px;
+          }
+
+          .btn {
+            flex: 1 1 0;
+            width: auto;
+            font-size: 12px;
+            padding: 12px 8px;
+          }
+
+          .features {
+            gap: 16px;
+            padding-bottom: 20px;
+          }
+
+          .feature-card {
+            padding: 20px;
+          }
+
+          .feature-title {
+            font-size: 24px;
+            margin-bottom: 8px;
+          }
+
+          .feature-desc,
+          .values-list {
+            font-size: 15px;
+          }
+
+          .how-it-works,
+          .about-us {
+            padding-bottom: 40px;
+          }
+
+          .section-title {
+            font-size: 32px;
+            margin-bottom: 24px;
+          }
+
+          .steps {
+            gap: 24px;
+          }
+
+          .step-card {
+            gap: 12px;
+          }
+
+          .step-title {
+            font-size: 18px;
+          }
+
+          .step-desc {
+            font-size: 15px;
           }
         }
       `}</style>

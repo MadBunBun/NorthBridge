@@ -1094,30 +1094,172 @@ export const CalculatorView: React.FC = () => {
           font-size: var(--fs-md);
         }
 
-        @media (max-width: 960px) {
-          .calculator-layout {
-            grid-template-columns: 1fr;
-          }
+        /* ---------- Tablet ---------- */
+@media (max-width: 960px) {
+  .calculator-view {
+    padding: 24px 32px 72px;
+    --fs-xl: 40px;
+  }
 
-          .wattage-layout {
-            grid-template-columns: 1fr;
-          }
-        }
+  .calculator-layout,
+  .wattage-layout {
+    grid-template-columns: minmax(0, 1fr);   /* stops content overflowing sideways */
+    gap: 20px;
+  }
 
-        @media (max-width: 640px) {
-          .calculator-tabs {
-            width: 100%;
-            box-sizing: border-box;
-            gap: 20px;
-            overflow-x: auto;
-          }
+  .calculator-col,
+  .info-card {
+    min-width: 0;
+  }
 
-          .calculator-tab {
-            flex: none;
-            padding-bottom: 12px;
-            font-size: 14px;
-          }
-        }
+  .calculator-header {
+    margin-bottom: 24px;
+  }
+}
+
+/* ---------- Mobile: font sizes 12 / 15 / 18 / 24 / 32 ---------- */
+@media (max-width: 600px) {
+  /* All text in this page runs on these variables, so changing them resizes everything */
+  .calculator-view {
+    padding: 20px 20px 56px;
+    --fs-xl: 32px;   /* page title + big result numbers */
+    --fs-lg: 18px;   /* card titles */
+    --fs-md: 15px;   /* body text, inputs, buttons */
+    --fs-sm: 12px;   /* labels, small text */
+  }
+
+  /* --- Tabs --- */
+  .calculator-tabs {
+    gap: 16px;
+    margin-bottom: 24px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .calculator-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .calculator-tab {
+    flex: none;
+    white-space: nowrap;
+    padding-bottom: 12px;
+    font-size: 15px;
+  }
+
+  /* --- Header --- */
+  .calculator-header {
+    margin-bottom: 20px;
+  }
+
+  .page-title {
+    margin-bottom: 8px;
+  }
+
+  /* --- Cards --- */
+  .calculator-layout,
+  .wattage-layout,
+  .calculator-col {
+    gap: 16px;
+  }
+
+  .info-card {
+    padding: 20px 16px;
+    border-radius: 16px;
+  }
+
+  .card-title {
+    margin-bottom: 12px;
+  }
+
+  .wattage-info-card {
+    margin-top: 16px;
+  }
+
+  .wattage-guidelines {
+    padding-left: 18px;
+  }
+
+  /* --- Inputs and buttons --- */
+  .search-select {
+    padding: 10px 12px;
+  }
+
+  .search-suggestion-item {
+    padding: 10px 12px;
+  }
+
+  .btn {
+    padding: 12px 20px;
+  }
+
+  .full-width {
+    margin-top: 20px;
+  }
+
+  .btn-ghost {
+    margin-top: 10px;
+  }
+
+  /* --- Performance result --- */
+  .result-empty {
+    min-height: 120px;
+  }
+
+  .result-filled {
+    gap: 16px;
+  }
+
+  .result-headline-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .score-row {
+    gap: 10px;
+    align-items: flex-start;
+  }
+
+  .score-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .score-value {
+    flex-shrink: 0;
+  }
+
+  .ai-explanation {
+    padding: 10px 12px;
+  }
+
+  .legend-row {
+    padding: 10px 12px;
+  }
+
+  /* --- AI sections: stack with a full-width button --- */
+  .calc-ai-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .calc-ai-btn {
+    width: 100%;
+    font-size: 15px;
+    padding: 12px;
+  }
+
+  /* --- Wattage result --- */
+  .tdp-stats-row {
+    gap: 20px;
+  }
+
+  .psu-card {
+    padding: 14px;
+  }
+}
       `}</style>
     </div>
   );

@@ -41,6 +41,37 @@ function specLineFrom(specs: Record<string, string>): string {
   return Object.entries(specs).slice(0, 2).map(([label, value]) => `${label}: ${value}`).join(' · ');
 }
 
+// Small image box shown beside the chosen part's name and on alternative
+// cards. Uses product.imageUrl (same field ProductsView uses). Falls back to
+// a placeholder icon when there's no image or it fails to load.
+const PartThumb: React.FC<{ product: Product; className?: string }> = ({ product, className }) => {
+  const url = product.imageUrl || null;
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [url]);
+
+  return (
+    <div className={`part-thumb ${className ?? ''}`.trim()}>
+      {url && !failed ? (
+        <img
+          src={url}
+          alt={product.name}
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <circle cx="8.5" cy="8.5" r="1.5" />
+          <polyline points="21 15 16 10 5 21" />
+        </svg>
+      )}
+    </div>
+  );
+};
+
 interface SlotState {
   chosen: Product | null;
   alternatives: Product[];
@@ -727,11 +758,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
             />
 
             {catalogLoading && <p className="field-label">Loading parts…</p>}
-            {anchorOverBudget && (
-              <div className="anchor-warning">
-                <span>Selected parts (₱{anchorSum.toLocaleString('en-PH')}) exceed your ₱{budget.toLocaleString('en-PH')} budget.</span>
-              </div>
-            )}
+
             <button
               className="btn-generate"
               onClick={handleGenerate}
@@ -887,9 +914,12 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                 {chosen && (
                   <>
                     <div className="part-row">
-                      <div className="part-info">
-                        <span className="part-name">{cleanPartName(chosen.name, chosen.brand)}</span>
-                        <span className="part-spec">{specLineFrom(chosen.specs)}</span>
+                      <div className="part-main">
+                        <PartThumb product={chosen} />
+                        <div className="part-info">
+                          <span className="part-name">{cleanPartName(chosen.name, chosen.brand)}</span>
+                          <span className="part-spec">{specLineFrom(chosen.specs)}</span>
+                        </div>
                       </div>
                       <span className="part-price">₱{chosen.price.toLocaleString('en-PH')}</span>
                       <button className={`info-btn ${openExplain[explainKey] ? 'active' : ''}`} onClick={() => toggleExplain(cat)}>i</button>
@@ -959,7 +989,10 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                               return (
                                 <div className="alt-card" key={alt.id}>
                                   <div className="alt-top">
-                                    <span className="alt-name">{cleanPartName(alt.name, alt.brand)}</span>
+                                    <div className="alt-main">
+                                      <PartThumb product={alt} className="part-thumb-alt" />
+                                      <span className="alt-name">{cleanPartName(alt.name, alt.brand)}</span>
+                                    </div>
                                     <button
                                       className={`info-btn info-btn-sm ${openAltExplain[altExplainKey] ? 'active' : ''}`}
                                       onClick={() => toggleAltExplain(altExplainKey, cat, alt)}
@@ -1637,10 +1670,56 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
           margin-top: 16px;
         }
 
+        .part-main {
+          flex: 1;
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          min-width: 0;
+        }
+
+        .part-thumb {
+          width: 112px;
+          aspect-ratio: 16 / 9;
+          flex-shrink: 0;
+          border-radius: 10px;
+          border: 1px solid rgba(255, 255, 255, 0.15);
+          background: #0B0714;
+          overflow: hidden;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: rgba(255, 255, 255, 0.35);
+        }
+
+        .part-thumb img {
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+          display: block;
+        }
+
+        /* Full-width 16:9 image on top of each alternative card.
+           Double class keeps it winning over the mobile .part-thumb width. */
+        /* Small 16:9 image beside the alternative's name */
+        .alt-main {
+          flex: 1;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          min-width: 0;
+        }
+
+        .part-thumb.part-thumb-alt {
+          width: 72px;
+          margin-bottom: 0;
+        }
+
         .part-info {
           flex: 1;
           display: flex;
           flex-direction: column;
+          min-width: 0;
         }
 
         .part-name {
@@ -1918,6 +1997,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
           display: flex;
           justify-content: space-between;
           align-items: flex-start;
+          gap: 8px;
         }
 
         .alt-name {
@@ -1951,12 +2031,294 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
           cursor: pointer;
         }
 
+        /* ---------- Tablet ---------- */
         @media (max-width: 960px) {
-          .builder-layout {
-            grid-template-columns: 1fr;
+          .builder-view {
+            padding: 0 32px 72px;
           }
+
+          .page-head {
+            padding: 24px 0 24px;
+            text-align: center;
+          }
+
+          .page-title {
+            font-size: 48px;
+          }
+
+          .builder-layout {
+            grid-template-columns: minmax(0, 1fr);   /* stops content overflowing to the right */
+            gap: 20px;
+          }
+
+          .builder-sidebar-col,
+          .builder-results {
+            min-width: 0;
+            width: 100%;
+          }
+
           .alt-list {
-            grid-template-columns: 1fr;
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+
+        /* ---------- Mobile: font sizes 12 / 15 / 18 / 24 / 32 ---------- */
+        @media (max-width: 600px) {
+          .builder-view {
+            padding: 0 20px 56px;                    /* was 64px, which pushed everything off-center */
+          }
+
+          .page-head {
+            padding: 20px 0 20px;
+          }
+
+          .page-title {
+            font-size: 32px;
+            margin-bottom: 8px;
+          }
+
+          .page-subtitle {
+            font-size: 15px;
+          }
+
+          /* --- Build ready card --- */
+          .build-ready-card {
+            padding: 18px;
+          }
+
+          .build-ready-title {
+            font-size: 18px;
+          }
+
+          .build-ready-subtitle {
+            font-size: 12px;
+            margin-bottom: 14px;
+          }
+
+          .ready-action-btn {
+            font-size: 15px;
+            padding: 12px 14px;
+          }
+
+          .btn-valid-pill {
+            font-size: 12px;
+          }
+
+          .auth-gate-banner,
+          .auth-gate-link {
+            font-size: 12px;
+          }
+
+          /* --- Sidebar (Generate your build) --- */
+          .builder-sidebar {
+            padding: 20px;
+          }
+
+          .sidebar-title {
+            font-size: 24px;
+            margin-bottom: 12px;
+          }
+
+          .field-label,
+          .budget-range {
+            font-size: 12px;
+          }
+
+          .budget-value {
+            font-size: 24px;
+          }
+
+          .usecase-btn {
+            font-size: 15px;
+            padding: 10px;
+          }
+
+          .brand-input {
+            font-size: 15px;
+            padding: 10px 12px;
+          }
+
+          .btn-generate,
+          .btn-clear {
+            font-size: 15px;
+            padding: 12px;
+          }
+
+          .anchor-warning {
+            font-size: 12px;
+          }
+
+          /* --- Summary card (one line) --- */
+          .summary-card {
+            flex-direction: row;
+            flex-wrap: nowrap;
+            align-items: center;
+            text-align: left;
+            gap: 12px;
+            padding: 14px;
+          }
+
+          .ring {
+            width: 48px;
+            height: 48px;
+          }
+
+          .ring::before {
+            inset: 5px;
+          }
+
+          .ring span {
+            font-size: 12px;
+          }
+
+          .summary-text {
+            flex: 1;
+            min-width: 0;
+          }
+
+          .summary-label,
+          .over-budget,
+          .usecase-tag {
+            font-size: 12px;
+          }
+
+          .summary-empty {
+            font-size: 12px;
+          }
+
+          .summary-status {
+            font-size: 15px;
+            margin-top: 2px;
+          }
+
+          .summary-price {
+            flex-shrink: 0;
+            text-align: right;
+          }
+
+          .summary-price .price {
+            font-size: 15px;
+          }
+
+          /* --- Notices / AI review --- */
+          .issues-banner {
+            padding: 14px;
+          }
+
+          .issues-banner strong,
+          .issues-banner li {
+            font-size: 15px;
+          }
+
+          .build-ai-card {
+            padding: 18px;
+          }
+
+          .build-ai-header {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 12px;
+          }
+
+          .build-ai-title {
+            font-size: 18px;
+          }
+
+          .build-ai-subtitle {
+            font-size: 12px;
+          }
+
+          .btn-build-ai {
+            width: 100%;
+            font-size: 15px;
+            padding: 12px;
+          }
+
+          .ai-explanation,
+          .ai-explanation-full p {
+            font-size: 15px;
+          }
+
+          /* --- Part cards --- */
+          .part-card {
+            padding: 16px;
+          }
+
+          .part-category {
+            font-size: 12px;
+          }
+
+          .part-select {
+            font-size: 15px;
+            padding: 10px 12px;
+          }
+
+          .suggestion-item {
+            font-size: 15px;
+          }
+
+          .suggestion-price {
+            font-size: 12px;
+          }
+
+          /* Order: name -> price -> buttons */
+          .part-row {
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+            margin-top: 14px;
+          }
+
+          .part-main {
+            flex: 1 1 100%;       /* thumbnail + name take their own line */
+            min-width: 0;
+            gap: 12px;
+          }
+
+          .part-thumb {
+            width: 77px;
+          }
+
+          .part-info {
+            min-width: 0;
+          }
+
+          .part-name {
+            font-size: 18px;
+            line-height: 1.3;
+          }
+
+          .part-spec {
+            font-size: 12px;
+          }
+
+          .part-price {
+            flex: 1 1 auto;       /* was 1 1 100%; the price now shares a row with the buttons */
+            font-size: 15px;
+          }
+
+          .info-btn,
+          .bookmark-btn,
+          .clear-part-btn {
+            width: 32px;
+            height: 32px;
+          }
+
+          .alt-toggle {
+            font-size: 15px;
+            margin-top: 14px;
+          }
+
+          .alt-name {
+            font-size: 15px;
+          }
+
+          .alt-price,
+          .alt-desc,
+          .update-btn,
+          .igpu-status-text,
+          .igpu-status-text strong {
+            font-size: 12px;
           }
         }
       `}</style>
