@@ -324,13 +324,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
           margin: 0;
         }
 
-        .products-hero-image {
-          width: 100%;
-          height: 340px;
-          border-radius: 24px;
-          background: #D9D9D9;
-          margin-bottom: 32px;
-        }
+.products-hero-image {
+  width: 100%;
+  aspect-ratio: 6 / 1;      /* replaces height: 340px, so the ratio holds at every size */
+  border-radius: 24px;
+  background: #D9D9D9;
+  margin-bottom: 32px;
+}
 
         .category-row {
           display: flex;
@@ -671,11 +671,189 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ onSelectProduct, aut
           color: #FFFFFF;
         }
 
-        @media (max-width: 640px) {
-          .products-view {
-            padding: 40px 20px 64px;
-          }
-        }
+        /* ---------- Tablet ---------- */
+@media (max-width: 960px) {
+  .products-view {
+    padding: 0 32px 72px;
+  }
+
+  .page-title {
+    font-size: 48px;
+  }
+
+  .products-hero-image {
+    border-radius: 20px;
+  }
+}
+
+/* ---------- Mobile: font sizes 12 / 15 / 18 / 24 / 32 ---------- */
+@media (max-width: 600px) {
+  .products-view {
+    padding: 0 20px 56px;
+  }
+
+  .products-head {
+    margin-bottom: 20px;
+  }
+
+  .page-title {
+    font-size: 32px;
+    margin: 20px 0 8px;
+  }
+
+  .page-desc {
+    font-size: 15px;
+  }
+
+  .products-hero-image {
+    border-radius: 14px;
+    margin-bottom: 20px;
+  }
+
+  /* --- Category chips: one swipeable row instead of wrapping --- */
+  .category-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 8px;
+    margin-bottom: 16px;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+
+  .category-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .chip {
+    flex: none;
+    white-space: nowrap;
+    padding: 8px 16px;
+    font-size: 12px;
+  }
+
+  /* --- Search and sort: stacked, full width --- */
+  .toolbar-row {
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  .search-field {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 12px 16px;
+  }
+
+  .search-field input {
+    font-size: 15px;
+  }
+
+  .sort-field {
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: space-between;
+    padding: 12px 16px;
+    font-size: 12px;
+  }
+
+  /* --- Product grid --- */
+  .products-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .product-card {
+    padding: 14px;
+  }
+
+  .product-image {
+    margin-bottom: 12px;
+  }
+
+  .product-meta,
+  .product-subtitle,
+  .stock-label {
+    font-size: 12px;
+  }
+
+  .product-name {
+    font-size: 18px;
+  }
+
+  .product-price {
+    font-size: 18px;
+  }
+
+  .empty-state {
+    font-size: 15px;
+    padding: 32px 0;
+  }
+
+  /* --- Product modal --- */
+  .modal-overlay {
+    padding: 12px;
+  }
+
+  .modal-card {
+    padding: 20px 16px;
+    border-radius: 16px;
+  }
+
+  .modal-head {
+    margin-bottom: 16px;
+    gap: 12px;
+  }
+
+  .modal-eyebrow {
+    font-size: 12px;
+  }
+
+  .modal-title {
+    font-size: 24px;
+    overflow-wrap: anywhere;
+  }
+
+  .modal-image,
+  .modal-price-row {
+    margin-bottom: 16px;
+  }
+
+  .modal-price {
+    font-size: 18px;
+  }
+
+  .modal-subtitle {
+    font-size: 12px;
+  }
+
+  .modal-specs {
+    margin-bottom: 20px;
+  }
+
+  .modal-spec-row {
+    flex-direction: column;       /* label on top, value below, so long values don't get squeezed */
+    align-items: flex-start;
+    gap: 2px;
+    padding: 12px 14px;
+    font-size: 15px;
+  }
+
+  .modal-spec-value {
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .modal-actions {
+    gap: 10px;
+  }
+
+  .btn {
+    font-size: 15px;
+    padding: 12px 16px;
+  }
+}
       `}</style>
     </div>
   );

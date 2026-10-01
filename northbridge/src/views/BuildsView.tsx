@@ -680,11 +680,184 @@ export const BuildsView: React.FC<BuildsViewProps> = ({
           color: #FFFFFF;
         }
 
-        @media (max-width: 640px) {
-          .builds-view {
-            padding: 40px 20px 64px;
-          }
-        }
+        /* ---------- Tablet ---------- */
+@media (max-width: 960px) {
+  .builds-view {
+    padding: 0 32px 72px;
+  }
+
+  .page-title {
+    font-size: 48px;
+  }
+}
+
+/* ---------- Mobile: font sizes 12 / 15 / 18 / 24 / 32 ---------- */
+@media (max-width: 600px) {
+  .builds-view {
+    padding: 0 20px 56px;
+  }
+
+  /* --- Header: title, description, then a full-width upload button --- */
+  .builds-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+
+  .page-title {
+    font-size: 32px;
+    margin: 20px 0 8px;
+  }
+
+  .page-desc {
+    font-size: 15px;
+  }
+
+  .btn-upload {
+    width: 100%;
+    font-size: 15px;
+    padding: 12px 20px;
+  }
+
+  /* --- Search and sort: stacked, full width --- */
+  .toolbar-row {
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  .search-field {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 12px 16px;
+  }
+
+  .search-field input {
+    font-size: 15px;
+  }
+
+  .sort-field {
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: space-between;
+    padding: 12px 16px;
+    font-size: 12px;
+  }
+
+  /* --- Build cards: one column --- */
+  .builds-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .build-card {
+    padding: 14px;
+  }
+
+  .build-image {
+    margin-bottom: 12px;
+  }
+
+  .build-author-row {
+    margin-bottom: 8px;
+  }
+
+  .author-name,
+  .build-subtitle,
+  .heart-count {
+    font-size: 12px;
+  }
+
+  .build-title {
+    font-size: 18px;
+  }
+
+  .build-price {
+    font-size: 18px;
+  }
+
+  .empty-state {
+    font-size: 15px;
+    padding: 32px 0;
+  }
+
+  /* --- Build modal --- */
+  .modal-overlay {
+    padding: 12px;
+  }
+
+  .modal-card {
+    padding: 20px 16px;
+    border-radius: 16px;
+  }
+
+  .modal-eyebrow {
+    font-size: 12px;
+  }
+
+  .modal-title {
+    font-size: 24px;
+    overflow-wrap: anywhere;
+  }
+
+  .modal-description {
+    font-size: 15px;
+    margin-bottom: 16px;
+  }
+
+  .modal-image,
+  .modal-price-row {
+    margin-bottom: 16px;
+  }
+
+  .modal-price {
+    font-size: 18px;
+  }
+
+  .modal-parts-label {
+    font-size: 12px;
+  }
+
+  .modal-parts {
+    margin-bottom: 20px;
+  }
+
+  .modal-part-row {
+    padding: 12px 14px;
+    gap: 10px;
+    align-items: flex-start;
+  }
+
+  .modal-part-row > div {
+    min-width: 0;                  /* lets long part names wrap instead of pushing the price off-screen */
+  }
+
+  .modal-part-category,
+  .modal-part-specs {
+    font-size: 12px;
+  }
+
+  .modal-part-name {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+
+  .modal-part-price {
+    font-size: 15px;
+  }
+
+  .modal-actions {
+    gap: 10px;
+  }
+
+  .btn {
+    font-size: 15px;
+    padding: 12px 14px;
+  }
+}
       `}</style>
     </div>
   );

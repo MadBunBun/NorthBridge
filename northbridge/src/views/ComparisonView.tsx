@@ -1520,31 +1520,251 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
           border-color: rgba(255, 255, 255, 0.4);
         }
 
-        @media (max-width: 860px) {
-          .comparison-view {
-            padding: 40px 20px 64px;
-          }
+        /* ---------- Tablet ---------- */
+@media (max-width: 860px) {
+  .comparison-view {
+    padding: 0 32px 64px;
+  }
 
-          .comp-pickers-row {
-            grid-template-columns: 1fr;
-          }
+  .page-title {
+    font-size: 48px;
+    margin-top: 24px;
+  }
 
-          .comp-swap-col {
-            padding: 4px 0;
-          }
+  .comp-pickers-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 
-          .comp-cards-grid {
-            grid-template-columns: 1fr;
-          }
+  .comp-swap-col {
+    padding: 4px 0;
+  }
 
-          .comp-th-label {
-            width: 32%;
-          }
+  .comp-cards-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 
-          .comp-th-val {
-            width: 34%;
-          }
-        }
+  .comp-th-label {
+    width: 32%;
+  }
+
+  .comp-th-val {
+    width: 34%;
+  }
+}
+
+/* ---------- Mobile: font sizes 12 / 15 / 18 / 24 / 32 ---------- */
+@media (max-width: 600px) {
+  .comparison-view {
+    padding: 0 20px 56px;
+  }
+
+  .comparison-head {
+    margin-bottom: 20px;
+  }
+
+  .page-title {
+    font-size: 32px;
+    margin: 20px 0 8px;
+  }
+
+  .page-desc {
+    font-size: 15px;
+  }
+
+  .comparison-content {
+    gap: 16px;
+  }
+
+  /* --- Category pills --- */
+  .comp-category-pills {
+    gap: 8px;
+  }
+
+  .comp-category-pill {
+    font-size: 12px;
+    padding: 8px 14px;
+  }
+
+  /* --- Pickers --- */
+  .comp-selection-card {
+    padding: 18px 16px;
+  }
+
+  .comp-pickers-row {
+    gap: 12px;
+  }
+
+  .comp-field-label {
+    font-size: 12px;
+  }
+
+  .comp-search-select {
+    font-size: 15px;
+    padding: 10px 12px;
+  }
+
+  .comp-suggestion-title {
+    font-size: 15px;
+  }
+
+  .comp-suggestion-meta,
+  .comp-search-suggestion-empty {
+    font-size: 12px;
+  }
+
+  .comp-swap-btn {
+    width: 40px;
+    height: 40px;
+    transform: rotate(90deg);          /* arrows point up/down when pickers are stacked */
+  }
+
+  .comp-swap-btn:hover:not(:disabled) {
+    transform: rotate(270deg);
+  }
+
+  .comp-controls-footer {
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .comp-catalog-count {
+    font-size: 12px;
+  }
+
+  .comp-clear-btn {
+    font-size: 12px;
+  }
+
+  /* --- Empty state --- */
+  .comp-empty-card {
+    padding: 32px 16px;
+  }
+
+  .comp-result-empty {
+    font-size: 15px;
+  }
+
+  /* --- Component cards --- */
+  .comp-cards-grid {
+    gap: 16px;
+  }
+
+  .comp-part-card {
+    padding: 18px 16px;
+    gap: 14px;
+  }
+
+  .comp-part-badge,
+  .comp-stock-tag,
+  .comp-load-label,
+  .comp-advantage-tag,
+  .comp-diff-badge {
+    font-size: 12px;
+  }
+
+  .comp-part-img-wrap {
+    height: 150px;
+  }
+
+  .comp-part-placeholder {
+    font-size: 15px;
+  }
+
+  .comp-part-name {
+    font-size: 18px;
+  }
+
+  .comp-price-val {
+    font-size: 24px;
+  }
+
+  .comp-score-num {
+    font-size: 15px;
+  }
+
+  .comp-btn-builder,
+  .comp-btn {
+    font-size: 15px;
+  }
+
+  .comp-btn-builder {
+    padding: 12px 16px;
+  }
+
+  /* --- AI analysis --- */
+  .comp-ai-card,
+  .comp-specs-card,
+  .comp-verdict-card {
+    padding: 18px 16px;
+  }
+
+  .comp-card-title {
+    font-size: 18px;
+  }
+
+  .comp-card-text {
+    font-size: 15px;
+  }
+
+  .comp-ai-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .comp-ai-btn {
+    width: 100%;
+    font-size: 15px;
+    padding: 12px;
+    white-space: normal;
+  }
+
+  /* these two sit inside inline styles in the JSX, so !important is needed */
+  .comp-ai-card .comp-card-text {
+    font-size: 12px !important;
+  }
+
+  .comp-ai-explanation {
+    font-size: 15px;
+    padding: 10px 12px;
+  }
+
+  .comp-ai-explanation-full p {
+    font-size: 15px !important;
+  }
+
+  /* --- Specs table (stays 3 columns, text wraps instead of scrolling) --- */
+  .comp-table th {
+    font-size: 12px;
+    padding: 10px 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .comp-table td {
+    font-size: 12px;
+    padding: 10px 8px;
+    overflow-wrap: anywhere;
+  }
+
+  .comp-th-label {
+    width: 28%;
+  }
+
+  .comp-th-val {
+    width: 36%;
+  }
+
+  /* --- Takeaways --- */
+  .comp-verdict-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .comp-verdict-item {
+    padding: 14px;
+  }
+}
       `}</style>
     </div>
   );
