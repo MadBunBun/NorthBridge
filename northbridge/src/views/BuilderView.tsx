@@ -501,8 +501,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     return !allFilled || slots[c].source === 'manual';
   });
   const lockedCount = activeAnchoredCats.length;
-  const anchorSum = activeAnchoredCats.reduce((sum, c) => sum + (slots[c].chosen?.price ?? 0), 0);
-  const anchorOverBudget = lockedCount > 0 && anchorSum > budget;
+
 
   const toggleExplain = async (cat: Category) => {
     const isOpening = !openExplain[cat];
