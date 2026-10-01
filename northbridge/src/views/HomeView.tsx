@@ -25,7 +25,7 @@ const HOW_IT_WORKS = [
     desc: 'Get an estimated performance score for any CPU + GPU pairing, before you commit.',
   },
 ];
-
+//comment lang for vercel
 export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
   const [heroImage, setHeroImage] = useState<string | null>(getCachedSiteContent().homeHeroImage);
 
