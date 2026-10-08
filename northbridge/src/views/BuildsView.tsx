@@ -8,10 +8,11 @@ import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import { CommunityAvatar } from './components/CommunityAvatar';
+import { formatPeso } from '../lib/formatters';
 import bgImage from '../assets/main bg.png';
 import heartIcon from '../assets/heart.svg';
 
-const formatPrice = (p: number) => `₱${p.toLocaleString('en-PH')}`;
+const formatPrice = formatPeso;
 
 interface BuildsViewProps {
   navigateTo: (page: PageId) => void;

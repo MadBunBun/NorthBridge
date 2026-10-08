@@ -9,6 +9,8 @@ import { fetchSiteContent, getCachedSiteContent, type SiteContent } from '../lib
 import bgImage from '../assets/main bg.png';
 import bookmarkIcon from '../assets/bookmark.svg';
 
+import { formatPeso } from '../lib/formatters';
+
 interface ProductsViewProps {
   onSelectProduct?: (category: string, product: Product) => void;
   authVM: ReturnType<typeof useAuthViewModel>;
@@ -16,7 +18,7 @@ interface ProductsViewProps {
   savedItemsVM: ReturnType<typeof useSavedItemsViewModel>;
 }
 
-const formatPrice = (value: number): string => `₱${value.toFixed(2)}`;
+const formatPrice = formatPeso;
 
 const primarySpecLine = (product: Product): string => {
   const entries = Object.entries(product.specs);

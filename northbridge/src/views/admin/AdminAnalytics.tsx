@@ -4,6 +4,7 @@ import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { PART_CATEGORIES, type Category } from '../../models/ProductModel';
 import { useAdminAnalyticsViewModel, type AnalyticsTimeframe } from '../../viewmodels/useAdminAnalyticsViewModel';
 import { AdminLayout } from './AdminShared';
+import { formatPeso } from '../../lib/formatters';
 
 interface AdminAnalyticsProps {
   navigateTo: (page: PageId) => void;
@@ -13,8 +14,6 @@ interface AdminAnalyticsProps {
 /* ---------------------------------------------------------------------------
    Helpers
 --------------------------------------------------------------------------- */
-
-const formatPeso = (val: number): string => `₱${Math.round(val).toLocaleString('en-US')}`;
 
 const formatDate = (isoString: string): string => {
   try {

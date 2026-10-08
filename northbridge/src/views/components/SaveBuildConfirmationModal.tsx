@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import type { Category, Product } from '../../models/ProductModel';
 import { cleanPartName } from '../BuilderView';
+import { formatPeso } from '../../lib/formatters';
 
 interface SlotState {
   chosen: Product | null;
@@ -173,7 +174,7 @@ export const SaveBuildConfirmationModal: React.FC<SaveBuildConfirmationModalProp
                   {chosenParts.length} Component{chosenParts.length === 1 ? '' : 's'} Selected
                 </span>
                 <span className="save-summary-total">
-                  ₱{totalPrice.toLocaleString('en-PH')}
+                  {formatPeso(totalPrice)}
                 </span>
               </div>
 
@@ -189,7 +190,7 @@ export const SaveBuildConfirmationModal: React.FC<SaveBuildConfirmationModalProp
                         {item.specs && <div className="save-part-specs">{item.specs}</div>}
                       </div>
                       <div className="save-part-price">
-                        ₱{item.price.toLocaleString('en-PH')}
+                        {formatPeso(item.price)}
                       </div>
                     </div>
                   ))

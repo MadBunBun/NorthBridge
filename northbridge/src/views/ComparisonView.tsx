@@ -7,6 +7,7 @@ import {
   explainComparison,
   type ComparisonExplanationResponse,
 } from '../lib/geminiService';
+import { formatPeso } from '../lib/formatters';
 
 export const COMPARISON_CATEGORIES: Category[] = ['CPU', 'GPU', 'RAM', 'Motherboard', 'PSU'];
 
@@ -321,7 +322,7 @@ const ProductSearchSelect: React.FC<ProductSearchSelectProps> = ({
                       {productLabel(product)}
                     </div>
                     <div className="comp-suggestion-meta">
-                      <span className="comp-suggestion-price">₱{product.price.toLocaleString('en-PH')}</span>
+                      <span className="comp-suggestion-price">{formatPeso(product.price)}</span>
                       {product.benchmarkScore !== undefined && (
                         <span className="comp-suggestion-score">Score: {product.benchmarkScore}</span>
                       )}
@@ -648,17 +649,17 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
                 </div>
 
                 <div className="comp-price-section">
-                  <div className="comp-price-val">₱{partA.price.toLocaleString('en-PH')}</div>
+                  <div className="comp-price-val">{formatPeso(partA.price)}</div>
                   <div className="comp-diff-tag">
                     {priceDiff === 0 ? (
                       <span className="comp-diff-badge neutral">Same price</span>
                     ) : priceDiff > 0 ? (
                       <span className="comp-diff-badge cheaper">
-                        ₱{Math.abs(priceDiff).toLocaleString('en-PH')} cheaper (-{pricePercentDiff}%)
+                        {formatPeso(Math.abs(priceDiff))} cheaper (-{pricePercentDiff}%)
                       </span>
                     ) : (
                       <span className="comp-diff-badge pricier">
-                        ₱{Math.abs(priceDiff).toLocaleString('en-PH')} more (+{pricePercentDiff}%)
+                        {formatPeso(Math.abs(priceDiff))} more (+{pricePercentDiff}%)
                       </span>
                     )}
                   </div>
@@ -721,17 +722,17 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
                 </div>
 
                 <div className="comp-price-section">
-                  <div className="comp-price-val">₱{partB.price.toLocaleString('en-PH')}</div>
+                  <div className="comp-price-val">{formatPeso(partB.price)}</div>
                   <div className="comp-diff-tag">
                     {priceDiff === 0 ? (
                       <span className="comp-diff-badge neutral">Same price</span>
                     ) : priceDiff < 0 ? (
                       <span className="comp-diff-badge cheaper">
-                        ₱{Math.abs(priceDiff).toLocaleString('en-PH')} cheaper (-{pricePercentDiff}%)
+                        {formatPeso(Math.abs(priceDiff))} cheaper (-{pricePercentDiff}%)
                       </span>
                     ) : (
                       <span className="comp-diff-badge pricier">
-                        ₱{Math.abs(priceDiff).toLocaleString('en-PH')} more (+{pricePercentDiff}%)
+                        {formatPeso(Math.abs(priceDiff))} more (+{pricePercentDiff}%)
                       </span>
                     )}
                   </div>
@@ -826,8 +827,8 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
                     </tr>
                     <tr>
                       <td className="comp-spec-label">Price</td>
-                      <td>₱{partA.price.toLocaleString('en-PH')}</td>
-                      <td>₱{partB.price.toLocaleString('en-PH')}</td>
+                      <td>{formatPeso(partA.price)}</td>
+                      <td>{formatPeso(partB.price)}</td>
                     </tr>
                     {hasBenchmarks && (
                       <tr>

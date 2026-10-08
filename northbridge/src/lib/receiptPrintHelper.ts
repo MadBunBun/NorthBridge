@@ -3,6 +3,7 @@
 // ensuring 100% single-page crisp output with zero webpage chrome.
 
 import type { BuildReceiptData } from '../models/BuildModel';
+import { formatPeso } from './formatters';
 
 export function printBuildReceipt(receipt: BuildReceiptData): void {
   const vatRate = 0.12;
@@ -23,10 +24,10 @@ export function printBuildReceipt(receipt: BuildReceiptData): void {
           ${item.specs ? `<div style="font-size:10px; color:#64748b;">${escapeHtml(item.specs)}</div>` : ''}
         </td>
         <td style="padding: 7px 10px; border-bottom: 1px solid #f1f5f9; text-align:right; font-family:'JetBrains Mono',monospace; font-size:11px; color:#334155;">
-          ₱${item.price.toLocaleString('en-PH')}
+          ${formatPeso(item.price)}
         </td>
         <td style="padding: 7px 10px; border-bottom: 1px solid #f1f5f9; text-align:right; font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:700; color:#0f172a;">
-          ₱${item.price.toLocaleString('en-PH')}
+          ${formatPeso(item.price)}
         </td>
       </tr>
     `
@@ -310,22 +311,22 @@ export function printBuildReceipt(receipt: BuildReceiptData): void {
           <div class="totals-card">
             <div class="totals-row">
               <span>Components Subtotal:</span>
-              <span class="totals-val">₱${receipt.totalPrice.toLocaleString('en-PH')}</span>
+              <span class="totals-val">${formatPeso(receipt.totalPrice)}</span>
             </div>
             <div class="totals-row" style="font-size:10px; color:#64748b;">
               <span>Net of VAT (12%):</span>
-              <span class="totals-val">₱${netOfVat.toLocaleString('en-PH')}</span>
+              <span class="totals-val">${formatPeso(netOfVat)}</span>
             </div>
             <div class="totals-row" style="font-size:10px; color:#64748b;">
               <span>VAT Amount (12%):</span>
-              <span class="totals-val">₱${vatAmount.toLocaleString('en-PH')}</span>
+              <span class="totals-val">${formatPeso(vatAmount)}</span>
             </div>
             <div class="totals-row grand-total-row">
               <div>
                 <span style="font-size:11px; font-weight:800; color:#0f172a; display:block;">TOTAL AMOUNT DUE</span>
                 <span style="font-size:8px; font-weight:700; color:#64748b;">VAT INCLUSIVE</span>
               </div>
-              <span class="grand-total-val">₱${receipt.totalPrice.toLocaleString('en-PH')}</span>
+              <span class="grand-total-val">${formatPeso(receipt.totalPrice)}</span>
             </div>
           </div>
 
