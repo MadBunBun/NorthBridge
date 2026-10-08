@@ -25,6 +25,7 @@ import { AdminDashboard } from './views/admin/AdminDashboard';
 import { AdminProducts } from './views/admin/AdminProducts';
 import { AdminBuilder } from './views/admin/AdminBuilder';
 import { AdminAnalytics } from './views/admin/AdminAnalytics';
+import { AdminDesigns } from './views/admin/AdminDesigns';
 
 // Pages a logged-out user reaches specifically to become logged in. Once
 // isLoggedIn flips true while sitting on one of these, bounce onward -
@@ -193,6 +194,10 @@ function App() {
       case 'admin-analytics':
         return authVM.isAdmin
           ? <AdminAnalytics navigateTo={navigationVM.navigateTo} authVM={authVM} />
+          : <HomeView navigateTo={navigationVM.navigateTo} />;
+      case 'admin-designs':
+        return authVM.isAdmin
+          ? <AdminDesigns navigateTo={navigationVM.navigateTo} authVM={authVM} />
           : <HomeView navigateTo={navigationVM.navigateTo} />;
       default:
         return <HomeView navigateTo={navigationVM.navigateTo} />;

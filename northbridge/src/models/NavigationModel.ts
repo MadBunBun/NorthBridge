@@ -14,7 +14,8 @@ export type PageId =
   | 'admin-dashboard'
   | 'admin-products'
   | 'admin-builder'
-  | 'admin-analytics';
+  | 'admin-analytics'
+  | 'admin-designs';
 
 export interface NavigationItem {
   id: PageId;

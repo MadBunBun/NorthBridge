@@ -14,7 +14,8 @@ const ADMIN_NAV_ITEMS: { id: PageId; label: string }[] = [
   { id: 'admin-dashboard', label: 'Dashboard' },
   { id: 'admin-products', label: 'Products' },
   { id: 'admin-builder', label: 'Builder' },
-  { id: 'admin-analytics', label: 'Report & Analytics' }
+  { id: 'admin-analytics', label: 'Report & Analytics' },
+  { id: 'admin-designs', label: 'Banner & Designs' },
 ];
 
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({ currentPage, navigateTo, authVM }) => {
