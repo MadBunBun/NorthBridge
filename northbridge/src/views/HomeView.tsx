@@ -2,7 +2,12 @@ import React, { useState, useEffect } from 'react';
 import type { PageId } from '../models/NavigationModel';
 import bgImage from '../assets/main bg.png'; // place the provided background image here
 import heroDefaultImage from '../assets/hero.png';
-import { fetchSiteContent, getCachedSiteContent, type SiteContent } from '../lib/siteContentService';
+import {
+  fetchSiteContent,
+  getCachedSiteContent,
+  type SiteContent,
+  DEFAULT_HERO_CAROUSEL,
+} from '../lib/siteContentService';
 
 interface HomeViewProps {
   navigateTo: (page: PageId) => void;
@@ -25,25 +30,58 @@ const HOW_IT_WORKS = [
     desc: 'Get an estimated performance score for any CPU + GPU pairing, before you commit.',
   },
 ];
-//comment lang for vercel
+
 export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
-  const [heroImage, setHeroImage] = useState<string | null>(getCachedSiteContent().homeHeroImage);
+  const [slides, setSlides] = useState<string[]>(() => {
+    const cached = getCachedSiteContent();
+    if (cached.homeHeroImages && cached.homeHeroImages.length > 0) {
+      return cached.homeHeroImages;
+    }
+    if (cached.homeHeroImage) {
+      return [cached.homeHeroImage];
+    }
+    return DEFAULT_HERO_CAROUSEL;
+  });
+
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
 
   useEffect(() => {
     fetchSiteContent().then((c) => {
-      setHeroImage(c.homeHeroImage);
+      if (c.homeHeroImages && c.homeHeroImages.length > 0) {
+        setSlides(c.homeHeroImages);
+      } else if (c.homeHeroImage) {
+        setSlides([c.homeHeroImage]);
+      }
     });
 
     const handleUpdate = (e: Event) => {
       const customEvent = e as CustomEvent<SiteContent>;
       if (customEvent.detail) {
-        setHeroImage(customEvent.detail.homeHeroImage);
+        if (customEvent.detail.homeHeroImages && customEvent.detail.homeHeroImages.length > 0) {
+          setSlides(customEvent.detail.homeHeroImages);
+        } else if (customEvent.detail.homeHeroImage) {
+          setSlides([customEvent.detail.homeHeroImage]);
+        }
       }
     };
 
     window.addEventListener('nb_site_content_updated', handleUpdate);
     return () => window.removeEventListener('nb_site_content_updated', handleUpdate);
   }, []);
+
+  // 15 seconds auto-rotation
+  useEffect(() => {
+    if (slides.length <= 1 || isPaused) return;
+
+    const timer = setInterval(() => {
+      setActiveSlideIndex((prev) => (prev + 1) % slides.length);
+    }, 15000);
+
+    return () => clearInterval(timer);
+  }, [slides.length, isPaused, activeSlideIndex]);
+
+  const activeIndex = activeSlideIndex % slides.length;
 
   return (
     <div className="home-views">
@@ -73,13 +111,103 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           </div>
         </div>
 
-        {/* Fixed-size frame: the admin's image fills it and is cropped to fit */}
-        <div className="hero-visual">
-          <img
-            src={heroImage || heroDefaultImage}
-            alt="NorthBridge PC Build Visual"
-            className="hero-visual-img"
-          />
+        {/* 15-second Card Carousel Showcase */}
+        <div
+          className="hero-carousel-container"
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+        >
+          <div className="carousel-card-deck">
+            {/* Ambient Depth Card Layers */}
+            <div className="card-layer card-layer-back" />
+            <div className="card-layer card-layer-mid" />
+
+            {/* Front Showcase Card */}
+            <div className="card-layer card-layer-front">
+              {slides.map((slide, idx) => (
+                <div
+                  key={idx}
+                  className={`carousel-slide-item ${idx === activeIndex ? 'active' : ''}`}
+                  aria-hidden={idx !== activeIndex}
+                >
+                  <img
+                    src={slide || heroDefaultImage}
+                    alt={`NorthBridge PC Build Visual ${idx + 1}`}
+                    className="carousel-img"
+                    loading={idx === 0 ? 'eager' : 'lazy'}
+                  />
+                </div>
+              ))}
+
+              {/* Contrast Vignette Gradient */}
+              <div className="carousel-gradient-overlay" />
+
+              {/* 15-second Animated Progress Bar */}
+              <div className="carousel-progress-track">
+                <div
+                  key={`${activeIndex}-${isPaused}`}
+                  className={`carousel-progress-bar ${isPaused ? 'paused' : ''}`}
+                />
+              </div>
+
+              {/* Top Floating Badge */}
+              <div className="carousel-top-badge">
+                <span className="live-indicator-dot" />
+                <span className="badge-text">Gilmore Showcase · {activeIndex + 1}/{slides.length}</span>
+              </div>
+
+              {/* Previous & Next Chevron Controls */}
+              {slides.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    className="carousel-nav-btn prev-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveSlideIndex((prev) => (prev - 1 + slides.length) % slides.length);
+                    }}
+                    aria-label="Previous slide"
+                  >
+                    ‹
+                  </button>
+                  <button
+                    type="button"
+                    className="carousel-nav-btn next-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveSlideIndex((prev) => (prev + 1) % slides.length);
+                    }}
+                    aria-label="Next slide"
+                  >
+                    ›
+                  </button>
+                </>
+              )}
+
+              {/* Bottom Indicators & Timer Hint */}
+              {slides.length > 1 && (
+                <div className="carousel-bottom-bar">
+                  <div className="carousel-dots-group">
+                    {slides.map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className={`carousel-dot-btn ${idx === activeIndex ? 'active' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveSlideIndex(idx);
+                        }}
+                        aria-label={`Jump to slide ${idx + 1}`}
+                      />
+                    ))}
+                  </div>
+                  <span className="carousel-timer-hint">
+                    {isPaused ? 'Paused' : '15s Auto-rotation'}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -183,25 +311,251 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           text-align: left;
         }
 
-        .hero-visual {
+        /* ---------- Hero: 15-second Card Carousel Showcase ---------- */
+        .hero-carousel-container {
           position: relative;
           flex: 1 1 0;
           min-width: 0;
-          aspect-ratio: 16 / 10;   /* the frame keeps its shape at every screen size */
+          aspect-ratio: 16 / 10;
+          user-select: none;
+        }
+
+        .carousel-card-deck {
+          position: relative;
+          width: 100%;
+          height: 100%;
+        }
+
+        /* Ambient stacked depth card layers */
+        .card-layer-back {
+          position: absolute;
+          inset: -10px -12px 10px 12px;
+          border-radius: 26px;
+          background: linear-gradient(135deg, rgba(18, 0, 183, 0.22), rgba(94, 43, 79, 0.22));
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          transform: rotate(-1.5deg) scale(0.975);
+          opacity: 0.55;
+          z-index: 1;
+          pointer-events: none;
+          filter: blur(1px);
+        }
+
+        .card-layer-mid {
+          position: absolute;
+          inset: -5px 8px 5px -8px;
+          border-radius: 25px;
+          background: linear-gradient(135deg, rgba(170, 59, 255, 0.18), rgba(18, 0, 183, 0.18));
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          transform: rotate(1deg) scale(0.988);
+          opacity: 0.75;
+          z-index: 2;
+          pointer-events: none;
+        }
+
+        .card-layer-front {
+          position: relative;
+          width: 100%;
+          height: 100%;
           border-radius: 24px;
-          background: linear-gradient(135deg, rgba(18, 0, 183, 0.1), rgba(94, 43, 79, 0.1));
-          border: 1px solid rgba(255, 255, 255, 0.12);
+          background: #0a0b0d;
+          border: 1px solid rgba(255, 255, 255, 0.16);
+          overflow: hidden;
+          box-shadow: 0 24px 50px rgba(0, 0, 0, 0.65), 0 0 35px rgba(170, 59, 255, 0.15);
+          z-index: 3;
+        }
+
+        .carousel-slide-item {
+          position: absolute;
+          inset: 0;
+          opacity: 0;
+          transition: opacity 0.8s cubic-bezier(0.4, 0, 0.2, 1), transform 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+          transform: scale(1.03);
+          pointer-events: none;
+        }
+
+        .carousel-slide-item.active {
+          opacity: 1;
+          transform: scale(1);
+          pointer-events: auto;
+        }
+
+        .carousel-img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          object-position: center;
+          display: block;
+        }
+
+        .carousel-gradient-overlay {
+          position: absolute;
+          inset: 0;
+          background: linear-gradient(
+            180deg,
+            rgba(10, 11, 13, 0.45) 0%,
+            transparent 30%,
+            transparent 65%,
+            rgba(10, 11, 13, 0.8) 100%
+          );
+          pointer-events: none;
+          z-index: 4;
+        }
+
+        /* 15s Timer bar across top */
+        .carousel-progress-track {
+          position: absolute;
+          top: 0;
+          left: 0;
+          right: 0;
+          height: 3px;
+          background: rgba(255, 255, 255, 0.12);
+          z-index: 10;
           overflow: hidden;
         }
 
-        .hero-visual-img {
-          position: absolute;
-          inset: 0;
-          width: 100%;
+        .carousel-progress-bar {
           height: 100%;
-          object-fit: cover;     /* the uploaded image adjusts to the frame */
-          object-position: center;
-          display: block;
+          width: 0%;
+          background: linear-gradient(90deg, #aa3bff, #00f0ff);
+          animation: carousel15s linear 15s forwards;
+        }
+
+        .carousel-progress-bar.paused {
+          animation-play-state: paused;
+        }
+
+        @keyframes carousel15s {
+          from {
+            width: 0%;
+          }
+          to {
+            width: 100%;
+          }
+        }
+
+        /* Top badge */
+        .carousel-top-badge {
+          position: absolute;
+          top: 14px;
+          left: 14px;
+          z-index: 8;
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          background: rgba(10, 11, 13, 0.75);
+          backdrop-filter: blur(12px);
+          -webkit-backdrop-filter: blur(12px);
+          border: 1px solid rgba(255, 255, 255, 0.18);
+          padding: 6px 12px;
+          border-radius: 999px;
+          font-size: 11px;
+          font-weight: 600;
+          color: #FFFFFF;
+        }
+
+        .live-indicator-dot {
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          background: #10b981;
+          box-shadow: 0 0 8px #10b981;
+          animation: pulseDot 2s infinite ease-in-out;
+        }
+
+        @keyframes pulseDot {
+          0%, 100% { opacity: 1; transform: scale(1); }
+          50% { opacity: 0.35; transform: scale(0.85); }
+        }
+
+        /* Arrow navigation buttons */
+        .carousel-nav-btn {
+          position: absolute;
+          top: 50%;
+          transform: translateY(-50%);
+          width: 38px;
+          height: 38px;
+          border-radius: 50%;
+          background: rgba(10, 11, 13, 0.65);
+          backdrop-filter: blur(8px);
+          -webkit-backdrop-filter: blur(8px);
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          color: #FFFFFF;
+          font-size: 24px;
+          line-height: 1;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          z-index: 8;
+          transition: all 0.2s ease;
+          padding: 0;
+        }
+
+        .carousel-nav-btn:hover {
+          background: rgba(170, 59, 255, 0.85);
+          border-color: rgba(255, 255, 255, 0.4);
+          transform: translateY(-50%) scale(1.08);
+        }
+
+        .prev-btn {
+          left: 14px;
+        }
+
+        .next-btn {
+          right: 14px;
+        }
+
+        /* Bottom Controls & Indicators */
+        .carousel-bottom-bar {
+          position: absolute;
+          bottom: 14px;
+          left: 14px;
+          right: 14px;
+          z-index: 8;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+        }
+
+        .carousel-dots-group {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          background: rgba(10, 11, 13, 0.6);
+          backdrop-filter: blur(8px);
+          -webkit-backdrop-filter: blur(8px);
+          border: 1px solid rgba(255, 255, 255, 0.15);
+          padding: 6px 10px;
+          border-radius: 999px;
+        }
+
+        .carousel-dot-btn {
+          width: 8px;
+          height: 8px;
+          border-radius: 999px;
+          border: none;
+          background: rgba(255, 255, 255, 0.35);
+          cursor: pointer;
+          padding: 0;
+          transition: all 0.25s ease;
+        }
+
+        .carousel-dot-btn.active {
+          width: 22px;
+          background: linear-gradient(90deg, #aa3bff, #00f0ff);
+        }
+
+        .carousel-timer-hint {
+          font-size: 11px;
+          font-weight: 500;
+          color: rgba(255, 255, 255, 0.7);
+          background: rgba(10, 11, 13, 0.6);
+          backdrop-filter: blur(8px);
+          -webkit-backdrop-filter: blur(8px);
+          border: 1px solid rgba(255, 255, 255, 0.15);
+          padding: 4px 10px;
+          border-radius: 999px;
         }
 
         .eyebrow {
@@ -401,9 +755,11 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
             justify-content: center;
           }
 
-          .hero-visual {
+          .hero-carousel-container {
             flex: none;
             width: 100%;
+            max-width: 680px;
+            margin: 0 auto;
           }
 
           .features {
@@ -433,8 +789,48 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
             gap: 28px;
           }
 
-          .hero-visual {
+          .hero-carousel-container {
             border-radius: 16px;
+          }
+
+          .card-layer-back,
+          .card-layer-mid {
+            display: none;
+          }
+
+          .card-layer-front {
+            border-radius: 16px;
+          }
+
+          .carousel-nav-btn {
+            width: 32px;
+            height: 32px;
+            font-size: 20px;
+          }
+
+          .prev-btn {
+            left: 8px;
+          }
+
+          .next-btn {
+            right: 8px;
+          }
+
+          .carousel-top-badge {
+            top: 10px;
+            left: 10px;
+            font-size: 10px;
+            padding: 4px 10px;
+          }
+
+          .carousel-bottom-bar {
+            bottom: 10px;
+            left: 10px;
+            right: 10px;
+          }
+
+          .carousel-timer-hint {
+            display: none;
           }
 
           .eyebrow {

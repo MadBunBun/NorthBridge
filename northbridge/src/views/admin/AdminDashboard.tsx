@@ -19,14 +19,7 @@ import {
   type PartAnalyticsResult,
   type PartAnalyticsItem,
 } from '../../lib/receiptService';
-import {
-  fetchSiteContent,
-  updateSiteContent,
-  resetSiteContent,
-  type SiteContent,
-} from '../../lib/siteContentService';
 import { AdminLayout } from './AdminShared';
-import heroDefaultImage from '../../assets/hero.png';
 
 interface AdminDashboardProps {
   navigateTo: (page: PageId) => void;
@@ -68,14 +61,6 @@ const AlertTriangleIcon: React.FC<{ size?: number; className?: string }> = ({ si
   </svg>
 );
 
-const UploadIcon: React.FC<{ size?: number; className?: string }> = ({ size = 18, className = '' }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-    <polyline points="17 8 12 3 7 8" />
-    <line x1="12" y1="3" x2="12" y2="15" />
-  </svg>
-);
-
 const SearchIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <circle cx="11" cy="11" r="8" />
@@ -88,14 +73,6 @@ const RefreshIcon: React.FC<{ size?: number; className?: string }> = ({ size = 1
     <polyline points="23 4 23 10 17 10" />
     <polyline points="1 20 1 14 7 14" />
     <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-  </svg>
-);
-
-const ImageIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-    <circle cx="8.5" cy="8.5" r="1.5" />
-    <polyline points="21 15 16 10 5 21" />
   </svg>
 );
 
@@ -187,15 +164,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
     showNotification(`Receipt PDF dialog opened for ${record.receiptNumber}.`, 'success');
   }, [buildReceiptFromRecord, showNotification]);
 
-  // State: Site Content Customization
-  const [, setSiteContent] = useState<SiteContent>({ homeHeroImage: null, productsBannerImage: null });
-  const [homeHeroInput, setHomeHeroInput] = useState('');
-  const [productsBannerInput, setProductsBannerInput] = useState('');
-  const [savingMedia, setSavingMedia] = useState(false);
-
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const homeHeroFileInputRef = useRef<HTMLInputElement | null>(null);
-  const productsBannerFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Admin info
   const adminName =
@@ -207,18 +176,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      const [pending, scanned, analyticsData, content] = await Promise.all([
+      const [pending, scanned, analyticsData] = await Promise.all([
         getPendingReceipts(true),
         getScannedReceipts(30),
         getScannedPartsAnalytics(analyticsTimeframe),
-        fetchSiteContent(),
       ]);
       setPendingReceipts(pending);
       setScannedReceipts(scanned);
       setAnalytics(analyticsData);
-      setSiteContent(content);
-      setHomeHeroInput(content.homeHeroImage || '');
-      setProductsBannerInput(content.productsBannerImage || '');
     } catch (err) {
       console.error('Failed to load admin dashboard data:', err);
     } finally {
@@ -499,59 +464,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
     } finally {
       setIsScanningAction(false);
     }
-  };
-
-  // Site Media updates
-  const handleSaveSiteContent = async () => {
-    setSavingMedia(true);
-    try {
-      const updated = await updateSiteContent(
-        {
-          homeHeroImage: homeHeroInput.trim() || null,
-          productsBannerImage: productsBannerInput.trim() || null,
-        },
-        authVM.user?.id
-      );
-      setSiteContent(updated);
-      showNotification('Storefront media updated successfully.', 'success');
-    } catch {
-      showNotification('Failed to update storefront media.', 'error');
-    } finally {
-      setSavingMedia(false);
-    }
-  };
-
-  const handleResetSiteMedia = async (target: 'homeHeroImage' | 'productsBannerImage') => {
-    setSavingMedia(true);
-    try {
-      const updated = await resetSiteContent(target, authVM.user?.id);
-      setSiteContent(updated);
-      if (target === 'homeHeroImage') setHomeHeroInput('');
-      if (target === 'productsBannerImage') setProductsBannerInput('');
-      showNotification(`Reset ${target === 'homeHeroImage' ? 'Homepage Hero' : 'Products Banner'} to default.`, 'success');
-    } catch {
-      showNotification('Failed to reset media.', 'error');
-    } finally {
-      setSavingMedia(false);
-    }
-  };
-
-  const handleMediaFileUpload = (file: File, target: 'home' | 'products') => {
-    if (!file.type.startsWith('image/')) {
-      showNotification('Please select an image file.', 'warning');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
-      if (target === 'home') {
-        setHomeHeroInput(dataUrl);
-      } else {
-        setProductsBannerInput(dataUrl);
-      }
-      showNotification('Image loaded into preview. Click "Save Changes" to publish.', 'success');
-    };
-    reader.readAsDataURL(file);
   };
 
   // Filtered lists
@@ -1066,166 +978,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
                 )}
               </tbody>
             </table>
-          </div>
-        </div>
-      </div>
-
-
-      {/* Bottom Section: Homepage Picture & Products Banner Customization */}
-      <div className="admin-panel storefront-customization-panel">
-        <div className="panel-header">
-          <div>
-            <span className="panel-eyebrow">STOREFRONT CONTENT &amp; MEDIA</span>
-            <h2 className="panel-title">Storefront Image &amp; Banner Customization</h2>
-            <p className="panel-subtitle">
-              Update the Homepage Hero visual and the Products catalog banner with real-time live preview.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            className="btn-save-content"
-            onClick={handleSaveSiteContent}
-            disabled={savingMedia}
-          >
-            <CheckCircleIcon size={15} />
-            <span>{savingMedia ? 'Saving Changes…' : 'Save Changes'}</span>
-          </button>
-        </div>
-
-        <div className="media-editors-grid">
-          {/* Box 1: Homepage Hero Visual */}
-          <div className="media-editor-box">
-            <div className="media-box-header">
-              <span className="media-box-title">Homepage Hero Visual</span>
-              <button
-                type="button"
-                className="btn-reset-media"
-                onClick={() => handleResetSiteMedia('homeHeroImage')}
-                disabled={savingMedia}
-              >
-                Reset to Default
-              </button>
-            </div>
-
-            <div className="media-preview-container hero-preview-aspect">
-              {homeHeroInput ? (
-                <img
-                  src={homeHeroInput}
-                  alt="Homepage Hero Preview"
-                  className="media-preview-img"
-                  onError={() => showNotification('Homepage image failed to load. Check URL.', 'warning')}
-                />
-              ) : (
-                <div className="default-hero-preview">
-                  <img src={heroDefaultImage} alt="Default Hero" className="default-img-thumb" />
-                  <span className="default-preview-label">Default Hero Asset</span>
-                </div>
-              )}
-            </div>
-
-            <div className="media-inputs-col">
-              <div className="input-group">
-                <label className="input-label">Image URL or Web Link</label>
-                <input
-                  type="text"
-                  className="media-text-input"
-                  placeholder="https://... (or choose file below)"
-                  value={homeHeroInput}
-                  onChange={(e) => setHomeHeroInput(e.target.value)}
-                />
-              </div>
-
-              <div className="file-upload-row">
-                <input
-                  type="file"
-                  ref={homeHeroFileInputRef}
-                  style={{ display: 'none' }}
-                  accept="image/*"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) {
-                      handleMediaFileUpload(e.target.files[0], 'home');
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn-upload-file"
-                  onClick={() => homeHeroFileInputRef.current?.click()}
-                >
-                  <UploadIcon size={14} />
-                  <span>Upload Image File</span>
-                </button>
-                <span className="input-hint">PNG, JPG, or WebP recommended (600x450 ratio)</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Box 2: Products Page Banner */}
-          <div className="media-editor-box">
-            <div className="media-box-header">
-              <span className="media-box-title">Products Page Banner</span>
-              <button
-                type="button"
-                className="btn-reset-media"
-                onClick={() => handleResetSiteMedia('productsBannerImage')}
-                disabled={savingMedia}
-              >
-                Reset to Default
-              </button>
-            </div>
-
-            <div className="media-preview-container banner-preview-aspect">
-              {productsBannerInput ? (
-                <img
-                  src={productsBannerInput}
-                  alt="Products Banner Preview"
-                  className="media-preview-img"
-                  onError={() => showNotification('Products banner image failed to load. Check URL.', 'warning')}
-                />
-              ) : (
-                <div className="default-banner-preview">
-                  <ImageIcon size={32} className="muted-preview-icon" />
-                  <span className="default-preview-label">Default Catalog Banner Styling</span>
-                </div>
-              )}
-            </div>
-
-            <div className="media-inputs-col">
-              <div className="input-group">
-                <label className="input-label">Banner Image URL</label>
-                <input
-                  type="text"
-                  className="media-text-input"
-                  placeholder="https://... (or choose file below)"
-                  value={productsBannerInput}
-                  onChange={(e) => setProductsBannerInput(e.target.value)}
-                />
-              </div>
-
-              <div className="file-upload-row">
-                <input
-                  type="file"
-                  ref={productsBannerFileInputRef}
-                  style={{ display: 'none' }}
-                  accept="image/*"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) {
-                      handleMediaFileUpload(e.target.files[0], 'products');
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn-upload-file"
-                  onClick={() => productsBannerFileInputRef.current?.click()}
-                >
-                  <UploadIcon size={14} />
-                  <span>Upload Banner File</span>
-                </button>
-                <span className="input-hint">Wide horizontal image recommended (1200x340 ratio)</span>
-              </div>
-            </div>
           </div>
         </div>
       </div>
@@ -1900,189 +1652,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ navigateTo, auth
 
         .stat-price {
           font-family: 'JetBrains Mono', monospace;
-        }
-
-        /* Storefront Customization Section */
-        .btn-save-content {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          background: linear-gradient(135deg, #1200B7, #5E2B4F);
-          color: #ffffff;
-          border: 1px solid rgba(255, 255, 255, 0.2);
-          padding: 10px 18px;
-          border-radius: 10px;
-          font-size: 13px;
-          font-weight: 700;
-          cursor: pointer;
-          transition: all 0.2s;
-        }
-
-        .btn-save-content:hover:not(:disabled) {
-          border-color: rgba(255, 255, 255, 0.4);
-          transform: translateY(-1px);
-        }
-
-        .media-editors-grid {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 24px;
-        }
-
-        @media (max-width: 1024px) {
-          .media-editors-grid {
-            grid-template-columns: 1fr;
-          }
-        }
-
-        .media-editor-box {
-          background: rgba(255, 255, 255, 0.02);
-          border: 1px solid rgba(255, 255, 255, 0.1);
-          border-radius: 14px;
-          padding: 18px;
-          display: flex;
-          flex-direction: column;
-          gap: 14px;
-        }
-
-        .media-box-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-        }
-
-        .media-box-title {
-          font-size: 14px;
-          font-weight: 700;
-        }
-
-        .btn-reset-media {
-          background: transparent;
-          border: none;
-          color: rgba(255, 255, 255, 0.45);
-          font-size: 11px;
-          cursor: pointer;
-          text-decoration: underline;
-        }
-
-        .btn-reset-media:hover {
-          color: #f87171;
-        }
-
-        .media-preview-container {
-          width: 100%;
-          border-radius: 12px;
-          overflow: hidden;
-          background: #000000;
-          border: 1px solid rgba(255, 255, 255, 0.1);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-
-        .hero-preview-aspect {
-          height: 220px;
-        }
-
-        .banner-preview-aspect {
-          height: 140px;
-        }
-
-        .media-preview-img {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
-
-        .default-hero-preview {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: 8px;
-          padding: 20px;
-        }
-
-        .default-img-thumb {
-          max-height: 120px;
-          object-fit: contain;
-        }
-
-        .default-banner-preview {
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          gap: 8px;
-        }
-
-        .muted-preview-icon {
-          color: rgba(255, 255, 255, 0.3);
-        }
-
-        .default-preview-label {
-          font-size: 11px;
-          color: rgba(255, 255, 255, 0.4);
-        }
-
-        .media-inputs-col {
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-        }
-
-        .input-group {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-        }
-
-        .input-label {
-          font-size: 11px;
-          font-weight: 600;
-          color: rgba(255, 255, 255, 0.6);
-        }
-
-        .media-text-input {
-          background: rgba(255, 255, 255, 0.04);
-          border: 1px solid rgba(255, 255, 255, 0.12);
-          border-radius: 8px;
-          padding: 8px 12px;
-          color: #ffffff;
-          font-size: 12px;
-          outline: none;
-        }
-
-        .media-text-input:focus {
-          border-color: #8ca0ff;
-        }
-
-        .file-upload-row {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          flex-wrap: wrap;
-        }
-
-        .btn-upload-file {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          background: rgba(255, 255, 255, 0.06);
-          border: 1px solid rgba(255, 255, 255, 0.12);
-          color: #ffffff;
-          padding: 6px 12px;
-          border-radius: 8px;
-          font-size: 11px;
-          font-weight: 600;
-          cursor: pointer;
-        }
-
-        .btn-upload-file:hover {
-          background: rgba(255, 255, 255, 0.12);
-        }
-
-        .input-hint {
-          font-size: 10px;
-          color: rgba(255, 255, 255, 0.4);
         }
 
         .font-mono {
