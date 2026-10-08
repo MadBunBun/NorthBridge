@@ -5,6 +5,7 @@ import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import type { BuildReceiptData } from '../../models/BuildModel';
 import { decodeReceiptData } from '../../models/BuildModel';
 import { printBuildReceipt } from '../../lib/receiptPrintHelper';
+import { formatPeso } from '../../lib/formatters';
 import { BuildReceiptModal } from '../components/BuildReceiptModal';
 import {
   getPendingReceipts,
@@ -119,8 +120,6 @@ const XIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, cla
     <line x1="6" y1="6" x2="18" y2="18" />
   </svg>
 );
-
-const formatPeso = (val: number): string => `₱${Math.round(val).toLocaleString('en-US')}`;
 
 const TODAY_LABEL = new Date().toLocaleDateString('en-US', {
   month: 'long',

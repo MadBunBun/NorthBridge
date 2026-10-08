@@ -6,6 +6,7 @@ import { printBuildReceipt } from '../../lib/receiptPrintHelper';
 import type { Category, Product } from '../../models/ProductModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { cleanPartName } from '../BuilderView';
+import { formatPeso } from '../../lib/formatters';
 
 interface SlotState {
   chosen: Product | null;
@@ -323,8 +324,8 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
                             {item.specs && <div className="item-specs">{item.specs}</div>}
                           </div>
                         </td>
-                        <td className="td-price">₱{item.price.toLocaleString('en-PH')}</td>
-                        <td className="td-amount">₱{item.price.toLocaleString('en-PH')}</td>
+                        <td className="td-price">{formatPeso(item.price)}</td>
+                        <td className="td-amount">{formatPeso(item.price)}</td>
                       </tr>
                     ))
                   )}
@@ -336,15 +337,15 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
             <div className="receipt-totals-card">
               <div className="totals-row">
                 <span>Components Subtotal:</span>
-                <span className="totals-val">₱{receipt.totalPrice.toLocaleString('en-PH')}</span>
+                <span className="totals-val">{formatPeso(receipt.totalPrice)}</span>
               </div>
               <div className="totals-row sub-row">
                 <span>Net of VAT:</span>
-                <span className="totals-val">₱{netOfVat.toLocaleString('en-PH')}</span>
+                <span className="totals-val">{formatPeso(netOfVat)}</span>
               </div>
               <div className="totals-row sub-row">
                 <span>VAT (12% Included):</span>
-                <span className="totals-val">₱{vatAmount.toLocaleString('en-PH')}</span>
+                <span className="totals-val">{formatPeso(vatAmount)}</span>
               </div>
               <hr className="totals-divider" />
               <div className="totals-row grand-total-row">
@@ -352,7 +353,7 @@ export const ReceiptCompletionModal: React.FC<ReceiptCompletionModalProps> = ({
                   <span className="grand-total-label">TOTAL AMOUNT DUE</span>
                   <span className="vat-badge">VAT INCLUSIVE</span>
                 </div>
-                <span className="grand-total-val">₱{receipt.totalPrice.toLocaleString('en-PH')}</span>
+                <span className="grand-total-val">{formatPeso(receipt.totalPrice)}</span>
               </div>
             </div>
           </div>

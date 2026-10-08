@@ -23,6 +23,7 @@ import {
   type EquationSanityReview,
 } from '../../lib/geminiService';
 import { AdminLayout } from './AdminShared';
+import { formatPeso } from '../../lib/formatters';
 
 interface AdminBuilderFilterEditorProps {
   navigateTo: (page: PageId) => void;
@@ -776,7 +777,7 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
                       config.budgetConfig.max,
                     ].map((amt, idx) => (
                       <span key={idx} className="budget-preview-pill">
-                        ₱{amt.toLocaleString('en-PH')}
+                        {formatPeso(amt)}
                       </span>
                     ))}
                   </div>
@@ -874,7 +875,7 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
                   <h4 className="mock-sidebar-title">Generate your build</h4>
 
                   <span className="mock-label">Budget</span>
-                  <div className="mock-budget-display">₱{previewBudget.toLocaleString('en-PH')}</div>
+                  <div className="mock-budget-display">{formatPeso(previewBudget)}</div>
                   <input
                     type="range"
                     min={config.budgetConfig.min}
@@ -885,8 +886,8 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
                     className="mock-range-slider"
                   />
                   <div className="mock-budget-bounds">
-                    <span>₱{config.budgetConfig.min.toLocaleString('en-PH')}</span>
-                    <span>₱{config.budgetConfig.max.toLocaleString('en-PH')}</span>
+                    <span>{formatPeso(config.budgetConfig.min)}</span>
+                    <span>{formatPeso(config.budgetConfig.max)}</span>
                   </div>
 
                   <span className="mock-label">Use case</span>

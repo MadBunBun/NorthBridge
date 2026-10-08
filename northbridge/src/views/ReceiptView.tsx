@@ -3,6 +3,7 @@ import type { BuildReceiptData } from '../models/BuildModel';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import { getQrReceipt, markReceiptScanned, isReceiptExpired, type ReceiptRecord } from '../lib/receiptService';
 import { printBuildReceipt } from '../lib/receiptPrintHelper';
+import { formatPeso } from '../lib/formatters';
 import logo from '../assets/logo.svg';
 
 interface ReceiptViewProps {
@@ -329,8 +330,8 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({
                           {item.specs && <div className="item-specs">{item.specs}</div>}
                         </div>
                       </td>
-                      <td className="td-price">₱{item.price.toLocaleString('en-PH')}</td>
-                      <td className="td-amount">₱{item.price.toLocaleString('en-PH')}</td>
+                      <td className="td-price">{formatPeso(item.price)}</td>
+                      <td className="td-amount">{formatPeso(item.price)}</td>
                     </tr>
                   ))
                 )}
@@ -342,15 +343,15 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({
           <div className="receipt-totals-card">
             <div className="totals-row">
               <span>Components Subtotal:</span>
-              <span className="totals-val">₱{receiptData.totalPrice.toLocaleString('en-PH')}</span>
+              <span className="totals-val">{formatPeso(receiptData.totalPrice)}</span>
             </div>
             <div className="totals-row sub-row">
               <span>Net of VAT (12%):</span>
-              <span className="totals-val">₱{netOfVat.toLocaleString('en-PH')}</span>
+              <span className="totals-val">{formatPeso(netOfVat)}</span>
             </div>
             <div className="totals-row sub-row">
               <span>VAT Amount (12% Included):</span>
-              <span className="totals-val">₱{vatAmount.toLocaleString('en-PH')}</span>
+              <span className="totals-val">{formatPeso(vatAmount)}</span>
             </div>
             <hr className="totals-divider" />
             <div className="totals-row grand-total-row">
@@ -358,7 +359,7 @@ export const ReceiptView: React.FC<ReceiptViewProps> = ({
                 <span className="grand-total-label">TOTAL AMOUNT DUE</span>
                 <span className="vat-badge">VAT INCLUSIVE</span>
               </div>
-              <span className="grand-total-val">₱{receiptData.totalPrice.toLocaleString('en-PH')}</span>
+              <span className="grand-total-val">{formatPeso(receiptData.totalPrice)}</span>
             </div>
           </div>
 

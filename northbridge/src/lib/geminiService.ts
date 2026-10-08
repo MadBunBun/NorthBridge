@@ -10,6 +10,7 @@
 
 import { supabase } from './supabaseClient';
 import type { Product } from '../models/ProductModel';
+import { formatPeso } from './formatters';
 
 const memoryCache = new Map<string, string>();
 
@@ -289,7 +290,7 @@ export async function explainFullBuild(params: BuilderExplanationParams): Promis
 
   const partsFormatted = Object.entries(components)
     .filter(([_, part]) => Boolean(part))
-    .map(([cat, part]) => `- ${cat}: ${part!.name} (₱${Number(part!.price || 0).toLocaleString('en-PH')}) | Specs: ${JSON.stringify(part!.specs || {})}`)
+    .map(([cat, part]) => `- ${cat}: ${part!.name} (${formatPeso(part!.price)}) | Specs: ${JSON.stringify(part!.specs || {})}`)
     .join('\n');
 
   const weightsClause = useCaseConfig
@@ -300,7 +301,7 @@ export async function explainFullBuild(params: BuilderExplanationParams): Promis
 
 CONTEXT:
 - Workload / Target Use: ${useCase}${weightsClause}
-- Total Budget Ceiling: ₱${Number(budget || 0).toLocaleString('en-PH')} (${tier || 'Custom'} tier)
+- Total Budget Ceiling: ${formatPeso(budget)} (${tier || 'Custom'} tier)
 - Active Components:
 ${partsFormatted}
 ${issues && issues.length > 0 ? `- Compatibility Notices: ${issues.join('; ')}` : '- Compatibility: Fully compatible'}
@@ -349,11 +350,11 @@ Respond ONLY with valid JSON matching this exact JSON schema:
   const fallbackExplanations: Record<string, string> = {};
   for (const [cat, part] of Object.entries(components)) {
     if (part) {
-      fallbackExplanations[cat] = `${part.name} was selected to provide balanced ${useCase.toLowerCase()} performance within your ₱${budget.toLocaleString('en-PH')} budget.`;
+      fallbackExplanations[cat] = `${part.name} was selected to provide balanced ${useCase.toLowerCase()} performance within your ${formatPeso(budget)} budget.`;
     }
   }
   const fallbackResponse: BuilderExplanationResponse = {
-    overallSummary: `This ${tier || 'custom'} build is configured for ${useCase.toLowerCase()} tasks within your ₱${budget.toLocaleString('en-PH')} budget, balancing core component performance and system stability.`,
+    overallSummary: `This ${tier || 'custom'} build is configured for ${useCase.toLowerCase()} tasks within your ${formatPeso(budget)} budget, balancing core component performance and system stability.`,
     componentExplanations: fallbackExplanations,
     synergyNotes: 'Components have been validated for hardware interoperability.',
     upgradePathAdvice: 'Standard expansion slots allow future memory and storage upgrades.',
@@ -531,8 +532,8 @@ export async function explainComparison(params: ComparisonExplanationParams): Pr
 CONTEXT:
 - Category: ${category}
 - Workload Focus: ${useCase}
-- Part A: ${partA.name} (₱${Number(partA.price || 0).toLocaleString('en-PH')}) | Benchmark: ${partA.benchmarkScore ?? 'N/A'} | Specs: ${JSON.stringify(partA.specs || {})}
-- Part B: ${partB.name} (₱${Number(partB.price || 0).toLocaleString('en-PH')}) [Price Delta: ₱${Math.abs(priceDiff).toLocaleString('en-PH')} ${priceDiff > 0 ? 'more expensive' : 'cheaper'}] | Benchmark: ${partB.benchmarkScore ?? 'N/A'} | Specs: ${JSON.stringify(partB.specs || {})}
+- Part A: ${partA.name} (${formatPeso(partA.price)}) | Benchmark: ${partA.benchmarkScore ?? 'N/A'} | Specs: ${JSON.stringify(partA.specs || {})}
+- Part B: ${partB.name} (${formatPeso(partB.price)}) [Price Delta: ${formatPeso(Math.abs(priceDiff))} ${priceDiff > 0 ? 'more expensive' : 'cheaper'}] | Benchmark: ${partB.benchmarkScore ?? 'N/A'} | Specs: ${JSON.stringify(partB.specs || {})}
 
 Respond ONLY with valid JSON matching this schema:
 {
@@ -570,8 +571,8 @@ Respond ONLY with valid JSON matching this schema:
   const fallbackResponse: ComparisonExplanationResponse = {
     comparisonSummary: `Comparing ${partA.name} against ${partB.name} for ${category.toLowerCase()} workloads.`,
     specTradeoffs: priceDiff > 0
-      ? `Upgrading to ${partB.name} costs ₱${Math.abs(priceDiff).toLocaleString('en-PH')} more for higher clock speeds and capability.`
-      : `Choosing ${partB.name} saves ₱${Math.abs(priceDiff).toLocaleString('en-PH')} with practical performance for everyday tasks.`,
+      ? `Upgrading to ${partB.name} costs ${formatPeso(Math.abs(priceDiff))} more for higher clock speeds and capability.`
+      : `Choosing ${partB.name} saves ${formatPeso(Math.abs(priceDiff))} with practical performance for everyday tasks.`,
     pricePerformanceVerdict: priceDiff > 0
       ? 'The price increase delivers proportional performance gains for heavy workloads.'
       : 'Cost savings make Part B a budget-conscious selection with solid baseline specs.',
@@ -596,8 +597,8 @@ export async function explainComponentChoice(params: ComponentChoiceParams): Pro
 
 CONTEXT:
 - Workload / Use Case: ${useCase}
-- Total Budget: ₱${Number(budget || 0).toLocaleString('en-PH')} (${tier || 'Balanced'} tier)
-- Selected Component: ${part.name} (₱${Number(part.price || 0).toLocaleString('en-PH')})
+- Total Budget: ${formatPeso(budget)} (${tier || 'Balanced'} tier)
+- Selected Component: ${part.name} (${formatPeso(part.price)})
 - Specs: ${JSON.stringify(part.specs || {})}
 - Paired Core Parts: CPU: ${pairedWith?.cpu || 'Not selected'}, GPU: ${pairedWith?.gpu || 'Not selected'}, Motherboard: ${pairedWith?.mobo || 'Not selected'}
 
@@ -629,7 +630,7 @@ Explain in 2 plain sentences why this part fits this ${useCase} build and matche
     .slice(0, 2)
     .map(([k, v]) => `${k}: ${v}`)
     .join(', ');
-  const fallback = `${part.name} was selected for this ${useCase.toLowerCase()} build for balanced performance within your ₱${budget.toLocaleString('en-PH')} budget${specDetails ? ` (${specDetails})` : ''}.`;
+  const fallback = `${part.name} was selected for this ${useCase.toLowerCase()} build for balanced performance within your ${formatPeso(budget)} budget${specDetails ? ` (${specDetails})` : ''}.`;
   setCache(cacheKey, fallback);
   return fallback;
 }
@@ -643,16 +644,16 @@ export async function explainAlternativeTradeoff(params: AlternativeTradeoffPara
 
   const priceDiff = altPart.price - chosenPart.price;
   const comparison = priceDiff > 0
-    ? `₱${Math.abs(priceDiff).toLocaleString('en-PH')} higher price`
-    : `₱${Math.abs(priceDiff).toLocaleString('en-PH')} lower price`;
+    ? `${formatPeso(Math.abs(priceDiff))} higher price`
+    : `${formatPeso(Math.abs(priceDiff))} lower price`;
 
   const promptText = `TASK: Explain the practical trade-off of choosing this alternative ${category} instead of the primary pick.
 
 CONTEXT:
 - Category: ${category}
 - Workload / Use Case: ${useCase}
-- Primary Pick: ${chosenPart.name} (₱${Number(chosenPart.price || 0).toLocaleString('en-PH')})
-- Alternative Pick: ${altPart.name} (₱${Number(altPart.price || 0).toLocaleString('en-PH')}) [${comparison}]
+- Primary Pick: ${chosenPart.name} (${formatPeso(chosenPart.price)})
+- Alternative Pick: ${altPart.name} (${formatPeso(altPart.price)}) [${comparison}]
 - Alternative Specs: ${JSON.stringify(altPart.specs || {})}
 
 Explain in 2 sentences what the builder gains or sacrifices (performance, features, or cost savings) by switching to this alternative.`;
@@ -680,8 +681,8 @@ Explain in 2 sentences what the builder gains or sacrifices (performance, featur
   }
 
   const fallback = priceDiff < 0
-    ? `Choosing ${altPart.name} saves ₱${Math.abs(priceDiff).toLocaleString('en-PH')} while keeping your build compatible for ${useCase.toLowerCase()} tasks.`
-    : `Upgrading to ${altPart.name} costs ₱${priceDiff.toLocaleString('en-PH')} more, offering higher specifications for more demanding ${useCase.toLowerCase()} workloads.`;
+    ? `Choosing ${altPart.name} saves ${formatPeso(Math.abs(priceDiff))} while keeping your build compatible for ${useCase.toLowerCase()} tasks.`
+    : `Upgrading to ${altPart.name} costs ${formatPeso(priceDiff)} more, offering higher specifications for more demanding ${useCase.toLowerCase()} workloads.`;
   setCache(cacheKey, fallback);
   return fallback;
 }
@@ -696,8 +697,8 @@ export async function explainSuggestedFix(params: SuggestedFixParams): Promise<s
   const promptText = `TASK: Explain why swapping to this replacement ${category} resolves a hardware compatibility conflict.
 
 CONTEXT:
-- Current Pick: ${currentPart.name} (₱${currentPart.price.toLocaleString('en-PH')})
-- Suggested Fix: ${fixPart.name} (₱${fixPart.price.toLocaleString('en-PH')})
+- Current Pick: ${currentPart.name} (${formatPeso(currentPart.price)})
+- Suggested Fix: ${fixPart.name} (${formatPeso(fixPart.price)})
 - Fix Specs: ${JSON.stringify(fixPart.specs || {})}
 
 Explain in 2 clear sentences why this replacement fixes the compatibility conflict while matching the rest of the build.`;
@@ -724,7 +725,7 @@ Explain in 2 clear sentences why this replacement fixes the compatibility confli
     console.warn('[geminiService] Direct Gemini fallback failed:', e);
   }
 
-  const fallback = `Swapping to ${fixPart.name} (₱${fixPart.price.toLocaleString('en-PH')}) resolves the constraint conflict and provides full hardware compatibility with your other selected parts.`;
+  const fallback = `Swapping to ${fixPart.name} (${formatPeso(fixPart.price)}) resolves the constraint conflict and provides full hardware compatibility with your other selected parts.`;
   setCache(cacheKey, fallback);
   return fallback;
 }

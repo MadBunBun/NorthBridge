@@ -15,6 +15,7 @@ import { SavedBuildDetailsModal } from './components/SavedBuildDetailsModal';
 import { authViewStyles } from './components/AuthShared';
 import { resolveStorageUrl } from '../lib/storageService';
 import { CommunityAvatar } from './components/CommunityAvatar';
+import { formatPeso } from '../lib/formatters';
 import bgImage from '../assets/main bg.png';
 
 interface ProfileViewProps {
@@ -33,8 +34,8 @@ const TABS: { id: ProfileTab; label: string }[] = [
   { id: 'saved-products', label: 'Saved products' }
 ];
 
-const formatBuildPrice = (value: number): string => `₱${value.toLocaleString('en-PH')}`;
-const formatProductPrice = (value: number): string => `₱${value.toFixed(2)}`;
+const formatBuildPrice = (value: number): string => formatPeso(value);
+const formatProductPrice = (value: number): string => formatPeso(value);
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ authVM, navigateTo, savedItemsVM, builderVM }) => {
   const [activeTab, setActiveTab] = useState<ProfileTab>('my-builds');

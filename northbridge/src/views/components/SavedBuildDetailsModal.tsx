@@ -1,6 +1,7 @@
 import React from 'react';
 import type { SavedBuild } from '../../models/BuildModel';
 import { cleanPartName } from '../BuilderView';
+import { formatPeso } from '../../lib/formatters';
 
 interface SavedBuildDetailsModalProps {
   isOpen: boolean;
@@ -68,7 +69,7 @@ export const SavedBuildDetailsModal: React.FC<SavedBuildDetailsModalProps> = ({
             <span className="cost-banner-sub">Inclusive of selected components</span>
           </div>
           <div className="cost-banner-amount">
-            ₱{build.totalPrice.toLocaleString('en-PH')}
+            {formatPeso(build.totalPrice)}
           </div>
         </div>
 
@@ -102,7 +103,7 @@ export const SavedBuildDetailsModal: React.FC<SavedBuildDetailsModalProps> = ({
                       <span className="specs-text">{item.specs || '—'}</span>
                     </td>
                     <td className="td-price">
-                      ₱{item.price.toLocaleString('en-PH')}
+                      {formatPeso(item.price)}
                     </td>
                   </tr>
                 ))

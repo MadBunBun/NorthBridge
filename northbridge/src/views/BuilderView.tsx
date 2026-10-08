@@ -22,6 +22,7 @@ import { ReceiptCompletionModal } from './components/ReceiptCompletionModal';
 import { UploadBuildCompletionModal } from './components/UploadBuildCompletionModal';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import { SaveBuildConfirmationModal } from './components/SaveBuildConfirmationModal';
+import { formatPeso } from '../lib/formatters';
 
 interface BuilderViewProps {
   builderVM: ReturnType<typeof useBuilderViewModel>;
@@ -688,7 +689,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
             <h3 className="sidebar-title">Generate your build</h3>
 
             <span className="field-label">Budget</span>
-            <div className="budget-value">₱{budget.toLocaleString('en-PH')}</div>
+            <div className="budget-value">{formatPeso(budget)}</div>
             <input
               type="range"
               min={filterConfig.budgetConfig.min}
@@ -698,8 +699,8 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
               onChange={(e) => setBudget(Number(e.target.value))}
             />
             <div className="budget-range">
-              <span>₱{filterConfig.budgetConfig.min.toLocaleString('en-PH')}</span>
-              <span>₱{filterConfig.budgetConfig.max.toLocaleString('en-PH')}</span>
+              <span>{formatPeso(filterConfig.budgetConfig.min)}</span>
+              <span>{formatPeso(filterConfig.budgetConfig.max)}</span>
             </div>
 
             <span className="field-label">Use case</span>
@@ -786,8 +787,8 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
             </div>
             {confidenceScore !== null && (
               <div className="summary-price">
-                <span className="price">₱{totalPrice.toLocaleString('en-PH')}</span>
-                {overBudget && <span className="over-budget">▼ ₱{(totalPrice - budget).toLocaleString('en-PH')} over the budget</span>}
+                <span className="price">{formatPeso(totalPrice)}</span>
+                {overBudget && <span className="over-budget">▼ {formatPeso(totalPrice - budget)} over the budget</span>}
                 <span className="usecase-tag">{useCase.toUpperCase()}</span>
               </div>
             )}
@@ -890,7 +891,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                               ? 'None (Use CPU Integrated Graphics)'
                               : 'None (No Discrete GPU)'}
                           </span>
-                          <span className="suggestion-price">₱0</span>
+                          <span className="suggestion-price">{formatPeso(0)}</span>
                         </div>
                       )}
                       {suggestions.map((p) => (
@@ -903,7 +904,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                           }}
                         >
                           <span className="suggestion-name">{productLabel(p)}</span>
-                          <span className="suggestion-price">₱{p.price.toLocaleString('en-PH')}</span>
+                          <span className="suggestion-price">{formatPeso(p.price)}</span>
                         </div>
                       ))}
                     </div>
@@ -920,7 +921,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                           <span className="part-spec">{specLineFrom(chosen.specs)}</span>
                         </div>
                       </div>
-                      <span className="part-price">₱{chosen.price.toLocaleString('en-PH')}</span>
+                      <span className="part-price">{formatPeso(chosen.price)}</span>
                       <button className={`info-btn ${openExplain[explainKey] ? 'active' : ''}`} onClick={() => toggleExplain(cat)}>i</button>
                       {savedItemsVM && (
                         <button
@@ -969,7 +970,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                         <div>
                           <strong>Suggested fix</strong>
                           <p className="alt-desc">
-                            Swap to {fixSuggestions[cat]!.name} (₱{fixSuggestions[cat]!.price.toLocaleString('en-PH')}) to resolve a compatibility issue with this build.
+                            Swap to {fixSuggestions[cat]!.name} ({formatPeso(fixSuggestions[cat]!.price)}) to resolve a compatibility issue with this build.
                           </p>
                           <button className="update-btn" onClick={() => handleApplyFix(cat)}>Apply fix</button>
                         </div>
@@ -999,7 +1000,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                                       i
                                     </button>
                                   </div>
-                                  <span className="alt-price">₱{alt.price.toLocaleString('en-PH')}</span>
+                                  <span className="alt-price">{formatPeso(alt.price)}</span>
 
                                   {openAltExplain[altExplainKey] && (
                                     <p className="alt-desc">

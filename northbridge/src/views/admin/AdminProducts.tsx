@@ -9,6 +9,7 @@ import { ImageCropModal } from '../components/ImageCropModal';
 import bgImage from '../../assets/main bg.png';
 import { findMatches } from '../../shared/matchName';
 import { extractChipsetCode, extractCpuSocket } from '../../shared/chipsetCode';
+import { formatPeso } from '../../lib/formatters';
 
 interface AdminProductsProps {
   navigateTo: (page: PageId) => void;
@@ -120,7 +121,7 @@ const SORT_LABELS: Record<SortOption, string> = {
   'stock-desc': 'Stock (High to Low)',
 };
 
-const formatPrice = (value: number): string => `₱${value.toLocaleString('en-PH')}`;
+const formatPrice = formatPeso;
 
 function formatSyncDate(iso: string | null): string {
   if (!iso) return 'Never synced';

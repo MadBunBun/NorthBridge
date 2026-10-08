@@ -5,6 +5,7 @@ import type { Category, Product } from '../../models/ProductModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { uploadImageToR2 } from '../../lib/storageService';
 import { cleanPartName } from '../BuilderView';
+import { formatPeso } from '../../lib/formatters';
 
 interface SlotState {
   chosen: Product | null;
@@ -282,7 +283,7 @@ export const UploadBuildCompletionModal: React.FC<UploadBuildCompletionModalProp
                               {p.specs && <div className="item-specs">{p.specs}</div>}
                             </div>
                           </td>
-                          <td className="td-amount">₱{p.price.toLocaleString('en-PH')}</td>
+                          <td className="td-amount">{formatPeso(p.price)}</td>
                         </tr>
                       ))
                     )}
@@ -293,7 +294,7 @@ export const UploadBuildCompletionModal: React.FC<UploadBuildCompletionModalProp
               {/* Parts Summary Header Box */}
               <div className="parts-summary-head">
                 <span className="summary-title">Included Components ({activeParts.length})</span>
-                <span className="summary-total">₱{receipt.totalPrice.toLocaleString('en-PH')}</span>
+                <span className="summary-total">{formatPeso(receipt.totalPrice)}</span>
               </div>
 
               {uploadError && <div className="modal-error-banner">{uploadError}</div>}

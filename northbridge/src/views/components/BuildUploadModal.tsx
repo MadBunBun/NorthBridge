@@ -5,6 +5,7 @@ import { saveCommunityBuild } from '../../models/BuildModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import { uploadImageToR2 } from '../../lib/storageService';
 import { cleanPartName } from '../BuilderView';
+import { formatPeso } from '../../lib/formatters';
 
 interface SlotState {
   chosen: Product | null;
@@ -204,14 +205,14 @@ export const BuildUploadModal: React.FC<BuildUploadModalProps> = ({
             <div className="parts-summary-box">
               <div className="parts-summary-head">
                 <span className="summary-title">Included Components ({activeParts.length})</span>
-                <span className="summary-total">₱{totalPrice.toLocaleString('en-PH')}</span>
+                <span className="summary-total">{formatPeso(totalPrice)}</span>
               </div>
               <div className="parts-summary-list">
                 {activeParts.map((p) => (
                   <div className="parts-summary-item" key={p.category}>
                     <span className="part-cat">{p.category}:</span>
                     <span className="part-val">{p.name}</span>
-                    <span className="part-cost">₱{p.price.toLocaleString('en-PH')}</span>
+                    <span className="part-cost">{formatPeso(p.price)}</span>
                   </div>
                 ))}
               </div>
