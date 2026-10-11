@@ -1,10 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import type { PageId } from '../../models/NavigationModel';
 import type { useAuthViewModel } from '../../viewmodels/useAuthViewModel';
 import {
   fetchSiteContent,
   updateSiteContent,
-  resetSiteContent,
   DEFAULT_HERO_CAROUSEL,
 } from '../../lib/siteContentService';
 import { AdminLayout } from './AdminShared';
@@ -21,9 +20,14 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
   // Products Banner State
   const [productsBannerInput, setProductsBannerInput] = useState('');
 
+  // Persisted state baseline for change detection
+  const [savedSlides, setSavedSlides] = useState<string[]>([]);
+  const [savedBanner, setSavedBanner] = useState('');
+  const [isInitialized, setIsInitialized] = useState(false);
+
   // Status & Notification
   const [savingMedia, setSavingMedia] = useState(false);
-  const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' | 'warning' } | null>(null);
+  const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' | 'warning' | 'info' } | null>(null);
 
   // Live Carousel Preview state in Admin
   const [previewIndex, setPreviewIndex] = useState(0);
@@ -31,8 +35,10 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
   // File Inputs
   const productsBannerFileInputRef = useRef<HTMLInputElement>(null);
   const newSlideFileInputRef = useRef<HTMLInputElement>(null);
+  const replaceSlideFileInputRef = useRef<HTMLInputElement>(null);
+  const replaceSlideIndexRef = useRef<number | null>(null);
 
-  const showNotification = (message: string, type: 'success' | 'error' | 'warning') => {
+  const showNotification = (message: string, type: 'success' | 'error' | 'warning' | 'info') => {
     setNotification({ message, type });
     setTimeout(() => setNotification(null), 4000);
   };
@@ -43,10 +49,23 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
       const slides = content.homeHeroImages && content.homeHeroImages.length > 0
         ? content.homeHeroImages
         : (content.homeHeroImage ? [content.homeHeroImage] : DEFAULT_HERO_CAROUSEL);
+      const banner = content.productsBannerImage || '';
       setCarouselSlides(slides);
-      setProductsBannerInput(content.productsBannerImage || '');
+      setProductsBannerInput(banner);
+      setSavedSlides(slides);
+      setSavedBanner(banner);
+      setIsInitialized(true);
     });
   }, []);
+
+  // Compute whether any changes were made
+  const hasUnsavedChanges = useMemo(() => {
+    if (!isInitialized) return false;
+    if (carouselSlides.length !== savedSlides.length) return true;
+    if (carouselSlides.some((s, idx) => s !== savedSlides[idx])) return true;
+    if (productsBannerInput.trim() !== savedBanner.trim()) return true;
+    return false;
+  }, [isInitialized, carouselSlides, savedSlides, productsBannerInput, savedBanner]);
 
   // 15-second rotation for the admin live preview
   useEffect(() => {
@@ -58,18 +77,59 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
   }, [carouselSlides.length]);
 
   // Slide Management Handlers
-  const handleAddSlide = (imageUrl: string) => {
-    if (!imageUrl.trim()) return;
-    setCarouselSlides((prev) => [...prev, imageUrl.trim()]);
-    showNotification('New slide added to carousel.', 'success');
+  const handleSlideFilesUpload = (files: FileList | File[]) => {
+    const fileArray = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    if (fileArray.length === 0) {
+      showNotification('Please select valid image file(s).', 'warning');
+      return;
+    }
+
+    let loadedCount = 0;
+    const newUrls: string[] = [];
+
+    fileArray.forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e.target?.result as string;
+        if (dataUrl) newUrls.push(dataUrl);
+        loadedCount++;
+        if (loadedCount === fileArray.length && newUrls.length > 0) {
+          setCarouselSlides((prev) => [...prev, ...newUrls]);
+          showNotification(
+            newUrls.length === 1 ? 'New slide added to carousel.' : `${newUrls.length} new slides added to carousel.`,
+            'success'
+          );
+        }
+      };
+      reader.readAsDataURL(file);
+    });
   };
 
-  const handleUpdateSlide = (index: number, newUrl: string) => {
-    setCarouselSlides((prev) => {
-      const copy = [...prev];
-      copy[index] = newUrl;
-      return copy;
-    });
+  const handleTriggerReplaceSlide = (index: number) => {
+    replaceSlideIndexRef.current = index;
+    replaceSlideFileInputRef.current?.click();
+  };
+
+  const handleReplaceSlideFile = (file: File) => {
+    const targetIdx = replaceSlideIndexRef.current;
+    if (targetIdx === null || targetIdx < 0 || targetIdx >= carouselSlides.length) return;
+    if (!file.type.startsWith('image/')) {
+      showNotification('Please select a valid image file.', 'warning');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const dataUrl = e.target?.result as string;
+      if (dataUrl) {
+        setCarouselSlides((prev) => {
+          const copy = [...prev];
+          copy[targetIdx] = dataUrl;
+          return copy;
+        });
+        showNotification(`Card ${targetIdx + 1} picture updated.`, 'success');
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleRemoveSlide = (index: number) => {
@@ -81,7 +141,7 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
     if (previewIndex >= carouselSlides.length - 1) {
       setPreviewIndex(0);
     }
-    showNotification('Slide removed from carousel.', 'success');
+    showNotification('Slide removed from carousel.', 'info');
   };
 
   const handleMoveSlide = (index: number, direction: 'up' | 'down') => {
@@ -99,20 +159,7 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
   const handleResetCarouselToDefault = () => {
     setCarouselSlides(DEFAULT_HERO_CAROUSEL);
     setPreviewIndex(0);
-    showNotification('Reset carousel slides to default Gilmore IT showcase.', 'success');
-  };
-
-  const handleSlideFileUpload = (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      showNotification('Please select a valid image file.', 'warning');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
-      handleAddSlide(dataUrl);
-    };
-    reader.readAsDataURL(file);
+    showNotification('Reset carousel slides to default showcase.', 'info');
   };
 
   const handleBannerFileUpload = (file: File) => {
@@ -123,10 +170,24 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
     const reader = new FileReader();
     reader.onload = (e) => {
       const dataUrl = e.target?.result as string;
-      setProductsBannerInput(dataUrl);
-      showNotification('Products banner loaded into preview.', 'success');
+      if (dataUrl) {
+        setProductsBannerInput(dataUrl);
+        showNotification('Products banner updated.', 'success');
+      }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleResetProductsBanner = () => {
+    setProductsBannerInput('');
+    showNotification('Reset products catalog banner to default.', 'info');
+  };
+
+  // Discard all unsaved changes back to saved state
+  const handleDiscardChanges = () => {
+    setCarouselSlides(savedSlides);
+    setProductsBannerInput(savedBanner);
+    showNotification('Discarded all unsaved changes.', 'info');
   };
 
   // Save changes to Supabase & Local Cache
@@ -135,33 +196,23 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
     try {
       const validSlides = carouselSlides.filter((s) => s.trim().length > 0);
       const slidesToSave = validSlides.length > 0 ? validSlides : DEFAULT_HERO_CAROUSEL;
+      const bannerToSave = productsBannerInput.trim() || null;
 
       await updateSiteContent(
         {
           homeHeroImages: slidesToSave,
           homeHeroImage: slidesToSave[0] || null,
-          productsBannerImage: productsBannerInput.trim() || null,
+          productsBannerImage: bannerToSave,
         },
         authVM.user?.id
       );
 
       setCarouselSlides(slidesToSave);
+      setSavedSlides(slidesToSave);
+      setSavedBanner(bannerToSave || '');
       showNotification('Banner & Designs saved and published live to storefront!', 'success');
     } catch {
       showNotification('Failed to save storefront media.', 'error');
-    } finally {
-      setSavingMedia(false);
-    }
-  };
-
-  const handleResetProductsBanner = async () => {
-    setSavingMedia(true);
-    try {
-      await resetSiteContent('productsBannerImage', authVM.user?.id);
-      setProductsBannerInput('');
-      showNotification('Reset products catalog banner to default.', 'success');
-    } catch {
-      showNotification('Failed to reset banner.', 'error');
     } finally {
       setSavingMedia(false);
     }
@@ -187,25 +238,37 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
         </div>
       )}
 
-      {/* Top Header Actions Bar */}
-      <div className="designs-top-bar">
-        <div className="designs-top-info">
-          <span className="designs-badge">STOREFRONT VISUAL CUSTOMIZATION</span>
-          <p className="designs-desc">
-            Edit your customer-facing Homepage 15-second card carousel and Products catalog banner. Changes take effect across the website instantly.
-          </p>
-        </div>
+      {/* Top Header Actions Bar - Only visible when changes are made */}
+      {hasUnsavedChanges && (
+        <div className="designs-top-bar">
+          <div className="designs-top-info">
+            <span className="designs-badge">STOREFRONT VISUAL CUSTOMIZATION</span>
+            <p className="designs-desc">
+              You have unsaved changes. Publish to update your live homepage card carousel and catalog banner.
+            </p>
+          </div>
 
-        <button
-          type="button"
-          className="btn-save-primary"
-          onClick={handleSaveAll}
-          disabled={savingMedia}
-        >
-          <CheckCircleIcon size={16} />
-          <span>{savingMedia ? 'Publishing Changes…' : 'Save & Publish All'}</span>
-        </button>
-      </div>
+          <div className="designs-top-actions">
+            <button
+              type="button"
+              className="btn-discard-secondary"
+              onClick={handleDiscardChanges}
+              disabled={savingMedia}
+            >
+              Discard Changes
+            </button>
+            <button
+              type="button"
+              className="btn-save-primary"
+              onClick={handleSaveAll}
+              disabled={savingMedia}
+            >
+              <CheckCircleIcon size={16} />
+              <span>{savingMedia ? 'Publishing Changes…' : 'Save & Publish All'}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Section 1: Homepage Hero Card Carousel */}
       <div className="admin-panel designs-panel">
@@ -234,16 +297,30 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
               disabled={savingMedia}
             >
               <UploadIcon size={14} />
-              <span>Upload New Slide</span>
+              <span>Upload Slide(s)</span>
             </button>
             <input
               type="file"
               ref={newSlideFileInputRef}
               style={{ display: 'none' }}
               accept="image/*"
+              multiple
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                  handleSlideFilesUpload(e.target.files);
+                  e.target.value = '';
+                }
+              }}
+            />
+            <input
+              type="file"
+              ref={replaceSlideFileInputRef}
+              style={{ display: 'none' }}
+              accept="image/*"
               onChange={(e) => {
                 if (e.target.files?.[0]) {
-                  handleSlideFileUpload(e.target.files[0]);
+                  handleReplaceSlideFile(e.target.files[0]);
+                  e.target.value = '';
                 }
               }}
             />
@@ -267,13 +344,8 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
               src={currentPreviewImage}
               alt="Carousel Live Preview"
               className="carousel-frame-img"
-              onError={() => showNotification(`Slide ${(previewIndex % activeSlideList.length) + 1} image URL failed to load.`, 'warning')}
+              onError={() => showNotification(`Slide ${(previewIndex % activeSlideList.length) + 1} image failed to load.`, 'warning')}
             />
-
-            {/* Simulated Carousel Overlay Bar */}
-            <div className="carousel-timer-bar">
-              <div className="carousel-timer-progress" key={previewIndex} />
-            </div>
 
             <div className="carousel-frame-controls">
               <button
@@ -311,7 +383,7 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
         <div className="slides-list-container">
           <div className="slides-list-head">
             <h3 className="slides-list-title">Carousel Slides ({activeSlideList.length})</h3>
-            <span className="slides-list-hint">Rearrange order, edit image links, or upload new pictures below.</span>
+            <span className="slides-list-hint">Upload new images, change pictures, or rearrange order.</span>
           </div>
 
           <div className="slides-grid">
@@ -323,38 +395,16 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
                 </div>
 
                 <div className="slide-item-body">
-                  <div className="input-group">
-                    <label className="input-label">Image URL / Data Source</label>
-                    <input
-                      type="text"
-                      className="media-text-input"
-                      placeholder="https://... or upload below"
-                      value={slideUrl}
-                      onChange={(e) => handleUpdateSlide(idx, e.target.value)}
-                    />
-                  </div>
-
                   <div className="slide-item-actions">
-                    <div className="slide-move-group">
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        disabled={idx === 0}
-                        onClick={() => handleMoveSlide(idx, 'up')}
-                        title="Move Earlier in Carousel"
-                      >
-                        ↑ Move Up
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        disabled={idx === activeSlideList.length - 1}
-                        onClick={() => handleMoveSlide(idx, 'down')}
-                        title="Move Later in Carousel"
-                      >
-                        ↓ Move Down
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className="btn-change-image"
+                      onClick={() => handleTriggerReplaceSlide(idx)}
+                      title="Replace this card's picture"
+                    >
+                      <UploadIcon size={13} />
+                      <span>Change Picture</span>
+                    </button>
 
                     <button
                       type="button"
@@ -365,40 +415,50 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
                       Delete
                     </button>
                   </div>
+
+                  <div className="slide-move-group">
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveSlide(idx, 'up')}
+                      title="Move Earlier in Carousel"
+                    >
+                      ↑ Move Earlier
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      disabled={idx === activeSlideList.length - 1}
+                      onClick={() => handleMoveSlide(idx, 'down')}
+                      title="Move Later in Carousel"
+                    >
+                      ↓ Move Later
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
           </div>
 
-          {/* Quick Add By URL Bar */}
-          <div className="add-slide-bar">
-            <span className="add-slide-label">+ Add Slide by URL:</span>
-            <input
-              type="text"
-              id="newSlideUrlInput"
-              placeholder="Paste direct image link (https://...)"
-              className="media-text-input add-input"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  const target = e.target as HTMLInputElement;
-                  handleAddSlide(target.value);
-                  target.value = '';
-                }
-              }}
-            />
-            <button
-              type="button"
-              className="btn-accent-sm"
-              onClick={() => {
-                const input = document.getElementById('newSlideUrlInput') as HTMLInputElement | null;
-                if (input && input.value) {
-                  handleAddSlide(input.value);
-                  input.value = '';
-                }
-              }}
-            >
-              Add Card
-            </button>
+          {/* Upload Dropzone Bar */}
+          <div
+            className="upload-dropzone-bar"
+            onClick={() => newSlideFileInputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                handleSlideFilesUpload(e.dataTransfer.files);
+              }
+            }}
+          >
+            <UploadIcon size={18} />
+            <span className="upload-dropzone-text">+ Upload Slide(s) — Click or Drop Images Here (supports multiple files)</span>
           </div>
         </div>
       </div>
@@ -414,24 +474,52 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
             </p>
           </div>
 
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={handleResetProductsBanner}
-            disabled={savingMedia}
-          >
-            Reset to Default Banner
-          </button>
+          <div className="header-actions-group">
+            {productsBannerInput && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleResetProductsBanner}
+                disabled={savingMedia}
+              >
+                Reset to Default Banner
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-accent"
+              onClick={() => productsBannerFileInputRef.current?.click()}
+              disabled={savingMedia}
+            >
+              <UploadIcon size={14} />
+              <span>{productsBannerInput ? 'Change Banner' : 'Upload Banner'}</span>
+            </button>
+          </div>
         </div>
 
         <div className="banner-editor-wrap">
-          <div className="banner-preview-box">
+          <div
+            className="banner-preview-box banner-dropzone"
+            onClick={() => productsBannerFileInputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.dataTransfer.files?.[0]) {
+                handleBannerFileUpload(e.dataTransfer.files[0]);
+              }
+            }}
+            title="Click or drop an image file to upload banner"
+          >
             {productsBannerInput ? (
               <img
                 src={productsBannerInput}
                 alt="Products Banner Preview"
                 className="banner-preview-img"
-                onError={() => showNotification('Banner image URL failed to load. Please verify link.', 'warning')}
+                onError={() => showNotification('Banner image failed to load.', 'warning')}
               />
             ) : (
               <div className="default-banner-placeholder">
@@ -439,42 +527,24 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
                 <span>Default NorthBridge Catalog Ambient Gradient Banner</span>
               </div>
             )}
-          </div>
-
-          <div className="banner-inputs-row">
-            <div className="input-group" style={{ flex: 1 }}>
-              <label className="input-label">Banner Image URL</label>
-              <input
-                type="text"
-                className="media-text-input"
-                placeholder="https://... (or choose image file to the right)"
-                value={productsBannerInput}
-                onChange={(e) => setProductsBannerInput(e.target.value)}
-              />
-            </div>
-
-            <div className="banner-upload-group">
-              <input
-                type="file"
-                ref={productsBannerFileInputRef}
-                style={{ display: 'none' }}
-                accept="image/*"
-                onChange={(e) => {
-                  if (e.target.files?.[0]) {
-                    handleBannerFileUpload(e.target.files[0]);
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn-upload-file"
-                onClick={() => productsBannerFileInputRef.current?.click()}
-              >
-                <UploadIcon size={14} />
-                <span>Upload Banner File</span>
-              </button>
+            <div className="banner-overlay-hint">
+              <UploadIcon size={14} />
+              <span>Click or Drop Image to Upload</span>
             </div>
           </div>
+
+          <input
+            type="file"
+            ref={productsBannerFileInputRef}
+            style={{ display: 'none' }}
+            accept="image/*"
+            onChange={(e) => {
+              if (e.target.files?.[0]) {
+                handleBannerFileUpload(e.target.files[0]);
+                e.target.value = '';
+              }
+            }}
+          />
         </div>
       </div>
 
@@ -504,6 +574,36 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
           margin: 0;
           font-size: 13.5px;
           color: rgba(255, 255, 255, 0.7);
+        }
+
+        .designs-top-actions {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          flex-shrink: 0;
+        }
+
+        .btn-discard-secondary {
+          background: rgba(255, 255, 255, 0.08);
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          color: rgba(255, 255, 255, 0.85);
+          font-size: 13.5px;
+          font-weight: 600;
+          padding: 12px 18px;
+          border-radius: 12px;
+          cursor: pointer;
+          transition: all 0.2s ease;
+        }
+
+        .btn-discard-secondary:hover:not(:disabled) {
+          background: rgba(239, 68, 68, 0.15);
+          border-color: rgba(239, 68, 68, 0.35);
+          color: #fca5a5;
+        }
+
+        .btn-discard-secondary:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
         }
 
         .btn-save-primary {
@@ -661,28 +761,7 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
           transition: opacity 0.4s ease;
         }
 
-        .carousel-timer-bar {
-          position: absolute;
-          top: 0;
-          left: 0;
-          right: 0;
-          height: 3px;
-          background: rgba(255, 255, 255, 0.15);
-          overflow: hidden;
-          z-index: 5;
-        }
 
-        .carousel-timer-progress {
-          height: 100%;
-          background: linear-gradient(90deg, #aa3bff, #06b6d4);
-          width: 0%;
-          animation: progressTimer 15s linear infinite;
-        }
-
-        @keyframes progressTimer {
-          0% { width: 0%; }
-          100% { width: 100%; }
-        }
 
         .carousel-frame-controls {
           position: absolute;
@@ -871,37 +950,49 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
           color: #fca5a5;
         }
 
-        .add-slide-bar {
+        .btn-change-image {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          background: rgba(18, 0, 183, 0.35);
+          border: 1px solid rgba(170, 59, 255, 0.4);
+          color: #FFFFFF;
+          font-size: 11px;
+          font-weight: 600;
+          padding: 5px 10px;
+          border-radius: 6px;
+          cursor: pointer;
+          transition: all 0.15s ease;
+        }
+
+        .btn-change-image:hover {
+          background: rgba(18, 0, 183, 0.6);
+          border-color: #aa3bff;
+        }
+
+        .upload-dropzone-bar {
           display: flex;
           align-items: center;
-          gap: 12px;
+          justify-content: center;
+          gap: 10px;
           background: rgba(255, 255, 255, 0.03);
-          border: 1px dashed rgba(255, 255, 255, 0.18);
+          border: 2px dashed rgba(255, 255, 255, 0.2);
           border-radius: 12px;
-          padding: 12px 16px;
+          padding: 18px 20px;
+          color: rgba(255, 255, 255, 0.75);
+          cursor: pointer;
+          transition: all 0.2s ease;
         }
 
-        .add-slide-label {
+        .upload-dropzone-bar:hover {
+          background: rgba(170, 59, 255, 0.08);
+          border-color: #aa3bff;
+          color: #FFFFFF;
+        }
+
+        .upload-dropzone-text {
           font-size: 13px;
           font-weight: 600;
-          color: rgba(255, 255, 255, 0.8);
-          white-space: nowrap;
-        }
-
-        .add-input {
-          flex: 1;
-        }
-
-        .btn-accent-sm {
-          background: linear-gradient(135deg, #1200B7, #5E2B4F);
-          border: 1px solid rgba(255, 255, 255, 0.2);
-          color: #FFFFFF;
-          font-size: 12px;
-          font-weight: 600;
-          padding: 9px 16px;
-          border-radius: 8px;
-          cursor: pointer;
-          white-space: nowrap;
         }
 
         /* Products Banner */
@@ -922,11 +1013,47 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
           position: relative;
         }
 
+        .banner-preview-box.banner-dropzone {
+          cursor: pointer;
+          transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .banner-preview-box.banner-dropzone:hover {
+          border-color: #aa3bff;
+          box-shadow: 0 0 20px rgba(170, 59, 255, 0.2);
+        }
+
         .banner-preview-img {
           width: 100%;
           height: 100%;
           object-fit: cover;
           display: block;
+        }
+
+        .banner-overlay-hint {
+          position: absolute;
+          bottom: 12px;
+          right: 12px;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          background: rgba(0, 0, 0, 0.7);
+          border: 1px solid rgba(255, 255, 255, 0.25);
+          color: #FFFFFF;
+          font-size: 11px;
+          font-weight: 600;
+          padding: 5px 10px;
+          border-radius: 6px;
+          backdrop-filter: blur(6px);
+          pointer-events: none;
+          opacity: 0.85;
+          transition: opacity 0.2s ease;
+        }
+
+        .banner-preview-box.banner-dropzone:hover .banner-overlay-hint {
+          opacity: 1;
+          background: rgba(18, 0, 183, 0.85);
+          border-color: #aa3bff;
         }
 
         .default-banner-placeholder {
@@ -940,68 +1067,6 @@ export const AdminDesigns: React.FC<AdminDesignsProps> = ({ navigateTo, authVM }
           color: rgba(255, 255, 255, 0.45);
           font-size: 13px;
           background: linear-gradient(135deg, rgba(18, 0, 183, 0.15), rgba(94, 43, 79, 0.15));
-        }
-
-        .banner-inputs-row {
-          display: flex;
-          align-items: flex-end;
-          gap: 16px;
-          flex-wrap: wrap;
-        }
-
-        .banner-upload-group {
-          margin-bottom: 0;
-        }
-
-        .btn-upload-file {
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          background: rgba(255, 255, 255, 0.08);
-          border: 1px solid rgba(255, 255, 255, 0.16);
-          color: #FFFFFF;
-          font-size: 13px;
-          font-weight: 500;
-          padding: 10px 18px;
-          border-radius: 8px;
-          cursor: pointer;
-          white-space: nowrap;
-        }
-
-        .btn-upload-file:hover {
-          background: rgba(255, 255, 255, 0.14);
-        }
-
-        /* Shared Inputs */
-        .input-group {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-
-        .input-label {
-          font-size: 11px;
-          font-weight: 600;
-          text-transform: uppercase;
-          letter-spacing: 0.06em;
-          color: rgba(255, 255, 255, 0.6);
-        }
-
-        .media-text-input {
-          background: rgba(0, 0, 0, 0.45);
-          border: 1px solid rgba(255, 255, 255, 0.14);
-          border-radius: 8px;
-          padding: 9px 12px;
-          color: #FFFFFF;
-          font-size: 13px;
-          outline: none;
-          box-sizing: border-box;
-          width: 100%;
-        }
-
-        .media-text-input:focus {
-          border-color: #aa3bff;
-          box-shadow: 0 0 0 2px rgba(170, 59, 255, 0.25);
         }
 
         .admin-notification-toast {
