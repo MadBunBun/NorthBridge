@@ -142,20 +142,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
               {/* Contrast Vignette Gradient */}
               <div className="carousel-gradient-overlay" />
 
-              {/* 15-second Animated Progress Bar */}
-              <div className="carousel-progress-track">
-                <div
-                  key={`${activeIndex}-${isPaused}`}
-                  className={`carousel-progress-bar ${isPaused ? 'paused' : ''}`}
-                />
-              </div>
-
-              {/* Top Floating Badge */}
-              <div className="carousel-top-badge">
-                <span className="live-indicator-dot" />
-                <span className="badge-text">Gilmore Showcase · {activeIndex + 1}/{slides.length}</span>
-              </div>
-
               {/* Previous & Next Chevron Controls */}
               {slides.length > 1 && (
                 <>
@@ -184,7 +170,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
                 </>
               )}
 
-              {/* Bottom Indicators & Timer Hint */}
+              {/* Bottom Indicators */}
               {slides.length > 1 && (
                 <div className="carousel-bottom-bar">
                   <div className="carousel-dots-group">
@@ -201,9 +187,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
                       />
                     ))}
                   </div>
-                  <span className="carousel-timer-hint">
-                    {isPaused ? 'Paused' : '15s Auto-rotation'}
-                  </span>
                 </div>
               )}
             </div>
@@ -392,82 +375,15 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           inset: 0;
           background: linear-gradient(
             180deg,
-            rgba(10, 11, 13, 0.45) 0%,
-            transparent 30%,
-            transparent 65%,
-            rgba(10, 11, 13, 0.8) 100%
+            transparent 0%,
+            transparent 75%,
+            rgba(10, 11, 13, 0.35) 100%
           );
           pointer-events: none;
           z-index: 4;
         }
 
-        /* 15s Timer bar across top */
-        .carousel-progress-track {
-          position: absolute;
-          top: 0;
-          left: 0;
-          right: 0;
-          height: 3px;
-          background: rgba(255, 255, 255, 0.12);
-          z-index: 10;
-          overflow: hidden;
-        }
-
-        .carousel-progress-bar {
-          height: 100%;
-          width: 0%;
-          background: linear-gradient(90deg, #aa3bff, #00f0ff);
-          animation: carousel15s linear 15s forwards;
-        }
-
-        .carousel-progress-bar.paused {
-          animation-play-state: paused;
-        }
-
-        @keyframes carousel15s {
-          from {
-            width: 0%;
-          }
-          to {
-            width: 100%;
-          }
-        }
-
-        /* Top badge */
-        .carousel-top-badge {
-          position: absolute;
-          top: 14px;
-          left: 14px;
-          z-index: 8;
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          background: rgba(10, 11, 13, 0.75);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
-          border: 1px solid rgba(255, 255, 255, 0.18);
-          padding: 6px 12px;
-          border-radius: 999px;
-          font-size: 11px;
-          font-weight: 600;
-          color: #FFFFFF;
-        }
-
-        .live-indicator-dot {
-          width: 7px;
-          height: 7px;
-          border-radius: 50%;
-          background: #10b981;
-          box-shadow: 0 0 8px #10b981;
-          animation: pulseDot 2s infinite ease-in-out;
-        }
-
-        @keyframes pulseDot {
-          0%, 100% { opacity: 1; transform: scale(1); }
-          50% { opacity: 0.35; transform: scale(0.85); }
-        }
-
-        /* Arrow navigation buttons */
+        /* Arrow navigation buttons (reveal on hover) */
         .carousel-nav-btn {
           position: absolute;
           top: 50%;
@@ -487,8 +403,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           justify-content: center;
           cursor: pointer;
           z-index: 8;
-          transition: all 0.2s ease;
+          opacity: 0;
+          transition: all 0.25s ease;
           padding: 0;
+        }
+
+        .hero-carousel-container:hover .carousel-nav-btn {
+          opacity: 1;
         }
 
         .carousel-nav-btn:hover {
@@ -505,28 +426,29 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
           right: 14px;
         }
 
-        /* Bottom Controls & Indicators */
+        /* Bottom Indicators */
         .carousel-bottom-bar {
           position: absolute;
           bottom: 14px;
-          left: 14px;
-          right: 14px;
+          left: 0;
+          right: 0;
           z-index: 8;
           display: flex;
           align-items: center;
-          justify-content: space-between;
-          gap: 12px;
+          justify-content: center;
+          pointer-events: none;
         }
 
         .carousel-dots-group {
+          pointer-events: auto;
           display: inline-flex;
           align-items: center;
           gap: 6px;
-          background: rgba(10, 11, 13, 0.6);
+          background: rgba(10, 11, 13, 0.5);
           backdrop-filter: blur(8px);
           -webkit-backdrop-filter: blur(8px);
           border: 1px solid rgba(255, 255, 255, 0.15);
-          padding: 6px 10px;
+          padding: 5px 10px;
           border-radius: 999px;
         }
 
@@ -544,18 +466,6 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
         .carousel-dot-btn.active {
           width: 22px;
           background: linear-gradient(90deg, #aa3bff, #00f0ff);
-        }
-
-        .carousel-timer-hint {
-          font-size: 11px;
-          font-weight: 500;
-          color: rgba(255, 255, 255, 0.7);
-          background: rgba(10, 11, 13, 0.6);
-          backdrop-filter: blur(8px);
-          -webkit-backdrop-filter: blur(8px);
-          border: 1px solid rgba(255, 255, 255, 0.15);
-          padding: 4px 10px;
-          border-radius: 999px;
         }
 
         .eyebrow {
@@ -816,21 +726,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ navigateTo }) => {
             right: 8px;
           }
 
-          .carousel-top-badge {
-            top: 10px;
-            left: 10px;
-            font-size: 10px;
-            padding: 4px 10px;
-          }
-
           .carousel-bottom-bar {
             bottom: 10px;
-            left: 10px;
-            right: 10px;
-          }
-
-          .carousel-timer-hint {
-            display: none;
+            left: 0;
+            right: 0;
           }
 
           .eyebrow {
