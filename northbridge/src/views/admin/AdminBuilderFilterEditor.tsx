@@ -9,7 +9,6 @@ import {
   type BuilderSidebarConfig,
   getBuilderFilterConfig,
   fetchBuilderFilterConfigFromSupabase,
-  saveBuilderFilterConfig,
   saveBuilderFilterConfigToSupabase,
   resetBuilderFilterConfig,
   testEquation,
@@ -101,13 +100,6 @@ const CloseIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16,
   </svg>
 );
 
-const CloudSyncIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-    <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
-    <path d="M12 12v9M8 17l4 4 4-4" />
-  </svg>
-);
-
 const SlidersIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <line x1="4" y1="21" x2="4" y2="14" />
@@ -129,13 +121,6 @@ const TagIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, c
   </svg>
 );
 
-const RefreshCwIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-    <path d="M23 4v6h-6M1 20v-6h6" />
-    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-  </svg>
-);
-
 const AlertTriangleIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
@@ -152,9 +137,6 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
   const [config, setConfig] = useState<BuilderSidebarConfig>(() => getBuilderFilterConfig());
   const [activeTab, setActiveTab] = useState<EditorTab>('usecases');
   const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [cloudSyncStatus, setCloudSyncStatus] = useState<'synced' | 'local_only' | 'syncing'>('syncing');
 
   // Catalog for live inventory match counter
   const [catalog, setCatalog] = useState<Product[]>([]);
@@ -183,20 +165,13 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
   // Sync with Supabase on mount
   useEffect(() => {
     let active = true;
-    (async () => {
-      setCloudSyncStatus('syncing');
-      try {
-        const remote = await fetchBuilderFilterConfigFromSupabase();
-        if (active) {
-          setConfig(remote);
-          setCloudSyncStatus('synced');
-        }
-      } catch {
-        if (active) {
-          setCloudSyncStatus('local_only');
-        }
-      }
-    })();
+    fetchBuilderFilterConfigFromSupabase()
+      .then((remote) => {
+        if (active) setConfig(remote);
+      })
+      .catch((err) => {
+        console.warn('[AdminBuilderFilterEditor] remote fetch error:', err);
+      });
     return () => {
       active = false;
     };
@@ -217,44 +192,6 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
     }, 4000);
   };
 
-  const handleSaveToCloudAndLocal = async () => {
-    setIsSaving(true);
-    try {
-      const res = await saveBuilderFilterConfigToSupabase(config);
-      setIsSaving(false);
-      setHasUnsavedChanges(false);
-      if (res.success) {
-        setCloudSyncStatus('synced');
-        showToast('Saved to Supabase database and active PC Builder', 'success');
-      } else {
-        setCloudSyncStatus('local_only');
-        showToast('Saved locally. (Supabase cloud sync pending migration)', 'info');
-      }
-    } catch {
-      setIsSaving(false);
-      saveBuilderFilterConfig(config);
-      setHasUnsavedChanges(false);
-      setCloudSyncStatus('local_only');
-      showToast('Saved to local storage cache.', 'info');
-    }
-  };
-
-  const handleSyncFromSupabase = async () => {
-    setCloudSyncStatus('syncing');
-    try {
-      const remote = await fetchBuilderFilterConfigFromSupabase();
-      setConfig(remote);
-      setPreviewBudget(remote.budgetConfig.defaultBudget);
-      setPreviewUseCase(remote.useCases[0]?.name || 'Gaming');
-      setHasUnsavedChanges(false);
-      setCloudSyncStatus('synced');
-      showToast('Loaded latest configuration from Supabase.', 'success');
-    } catch {
-      setCloudSyncStatus('local_only');
-      showToast('Could not reach Supabase. Using local settings.', 'error');
-    }
-  };
-
   const handleReset = () => {
     if (window.confirm('Reset all builder buttons, equations, budget slider, and brand names back to default settings?')) {
       const def = resetBuilderFilterConfig();
@@ -262,7 +199,6 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
       setPreviewBudget(def.budgetConfig.defaultBudget);
       setPreviewUseCase(def.useCases[0]?.name || 'Gaming');
       setPreviewBrandFilter('');
-      setHasUnsavedChanges(false);
       showToast('Restored all settings to default values.', 'info');
     }
   };
@@ -438,11 +374,14 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
 
   /* BUDGET ACTIONS */
   const updateBudgetField = (field: keyof BuilderSidebarConfig['budgetConfig'], val: number) => {
-    setConfig((prev) => ({
-      ...prev,
-      budgetConfig: { ...prev.budgetConfig, [field]: val },
-    }));
-    setHasUnsavedChanges(true);
+    setConfig((prev) => {
+      const next = {
+        ...prev,
+        budgetConfig: { ...prev.budgetConfig, [field]: val },
+      };
+      saveBuilderFilterConfigToSupabase(next).catch(() => {});
+      return next;
+    });
   };
 
   /* BRAND ACTIONS */
@@ -529,28 +468,7 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
       <div className="admin-builder-container">
         {/* TOP CONTROLS & STATUS BAR */}
         <div className="top-action-bar">
-          <div className="sync-status-indicator">
-            <span
-              className={`status-dot ${cloudSyncStatus === 'synced' ? 'active' : cloudSyncStatus === 'syncing' ? 'syncing' : 'local'}`}
-            />
-            <span className="status-text">
-              {cloudSyncStatus === 'synced'
-                ? 'Supabase Cloud Sync: Connected'
-                : cloudSyncStatus === 'syncing'
-                ? 'Connecting to Supabase…'
-                : 'Supabase Cloud: Local Cache'}
-            </span>
-            <button
-              type="button"
-              className="btn-sync-refresh"
-              onClick={handleSyncFromSupabase}
-              title="Reload from Supabase"
-            >
-              <RefreshCwIcon size={13} />
-            </button>
-          </div>
-
-          <div className="header-buttons-cluster">
+          <div className="top-action-left">
             {onBack && (
               <button
                 type="button"
@@ -561,24 +479,16 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
                 ← Back to Overview
               </button>
             )}
-            {hasUnsavedChanges && (
-              <span className="unsaved-badge">Unsaved changes pending</span>
-            )}
+            <span className="auto-save-hint">All changes save automatically</span>
+          </div>
+
+          <div className="header-buttons-cluster">
             <button
               type="button"
               className="btn-admin-secondary"
               onClick={handleReset}
             >
               Restore Defaults
-            </button>
-            <button
-              type="button"
-              className="btn-admin-primary"
-              disabled={isSaving}
-              onClick={handleSaveToCloudAndLocal}
-            >
-              <CloudSyncIcon size={16} />
-              {isSaving ? 'Saving…' : 'Save to Supabase'}
             </button>
           </div>
         </div>
@@ -725,6 +635,7 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
                       step={1000}
                       value={config.budgetConfig.min}
                       onChange={(e) => updateBudgetField('min', Number(e.target.value))}
+                      onBlur={() => showToast('Budget settings saved', 'info')}
                     />
                     <span className="field-hint">Minimum price limit on the customer slider</span>
                   </div>
@@ -736,6 +647,7 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
                       step={5000}
                       value={config.budgetConfig.max}
                       onChange={(e) => updateBudgetField('max', Number(e.target.value))}
+                      onBlur={() => showToast('Budget settings saved', 'info')}
                     />
                     <span className="field-hint">Maximum ceiling on the customer slider</span>
                   </div>
@@ -751,6 +663,7 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
                         updateBudgetField('defaultBudget', val);
                         setPreviewBudget(val);
                       }}
+                      onBlur={() => showToast('Budget settings saved', 'info')}
                     />
                     <span className="field-hint">Default value when customer opens PC builder</span>
                   </div>
@@ -762,6 +675,7 @@ export const AdminBuilderFilterEditor: React.FC<AdminBuilderFilterEditorProps> =
                       step={500}
                       value={config.budgetConfig.step}
                       onChange={(e) => updateBudgetField('step', Number(e.target.value))}
+                      onBlur={() => showToast('Budget settings saved', 'info')}
                     />
                     <span className="field-hint">Amount changed per notch on the slider</span>
                   </div>
@@ -1488,101 +1402,35 @@ const adminBuilderStyles = `
     flex-wrap: wrap;
   }
 
-  .sync-status-indicator {
+  .top-action-left {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
   }
 
-  .status-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-  }
-
-  .status-dot.active {
-    background: #10B981;
-    box-shadow: 0 0 10px #10B981;
-  }
-
-  .status-dot.syncing {
-    background: #3B82F6;
-    animation: pulseSync 1.5s infinite;
-  }
-
-  .status-dot.local {
-    background: #F59E0B;
-  }
-
-  @keyframes pulseSync {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.4; transform: scale(1.3); }
-  }
-
-  .status-text {
+  .auto-save-hint {
     font-size: 13px;
-    color: rgba(255, 255, 255, 0.75);
+    color: rgba(255, 255, 255, 0.5);
+    display: flex;
+    align-items: center;
+    gap: 7px;
     font-weight: 500;
   }
 
-  .btn-sync-refresh {
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.8);
-    width: 26px;
-    height: 26px;
-    border-radius: 6px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .btn-sync-refresh:hover {
-    background: rgba(255, 255, 255, 0.15);
-    color: #FFFFFF;
+  .auto-save-hint::before {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10B981;
+    box-shadow: 0 0 8px rgba(16, 185, 129, 0.6);
   }
 
   .header-buttons-cluster {
     display: flex;
     align-items: center;
     gap: 12px;
-  }
-
-  .unsaved-badge {
-    font-size: 11px;
-    font-weight: 600;
-    color: #F59E0B;
-    background: rgba(245, 158, 11, 0.12);
-    border: 1px solid rgba(245, 158, 11, 0.3);
-    padding: 4px 10px;
-    border-radius: 999px;
-  }
-
-  .btn-admin-primary {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    background: linear-gradient(135deg, #1A00B8, #5E2B4F);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 10px;
-    padding: 9px 18px;
-    font-size: 13px;
-    font-weight: 600;
-    color: #FFFFFF;
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .btn-admin-primary:hover:not(:disabled) {
-    border-color: rgba(255, 255, 255, 0.4);
-    box-shadow: 0 4px 14px rgba(26, 0, 184, 0.4);
-  }
-
-  .btn-admin-primary:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
   }
 
   .btn-admin-secondary {

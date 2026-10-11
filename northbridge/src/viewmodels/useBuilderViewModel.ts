@@ -138,13 +138,13 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
     }
   };
 
-  // Scoped CSP search for a single slot: given a pool of candidates for
-  // `category`, finds one compatible with every other currently-selected
-  // part, preferring whichever is closest in price to what's there now (so
-  // "fix" reads as a nudge rather than a random swap). Returns null if
-  // nothing in `domain` is compatible with the rest of the build. The
-  // caller (BuilderView) owns fetching the candidate pool - this only needs
-  // enough of the catalog to search, not the whole thing.
+  // --------------------------------------------------------------------------
+  // CSP SINGLE-VARIABLE REPAIR (TARGETED AUTO-FIX NUDGE)
+  // Formulates a scoped CSP where all other 7 slots are held fixed (|D| = 1).
+  // Runs backtrackSearch exclusively over the single conflicting category to find
+  // a replacement that satisfies all binary constraints with current parts,
+  // optimizing for minimum price delta from the user's current selection.
+  // --------------------------------------------------------------------------
   const suggestFix = async (category: Category, domain: Product[]): Promise<Product | null> => {
     const domains: Domains = { [category]: domain };
     for (const [cat, part] of Object.entries(selectedParts)) {

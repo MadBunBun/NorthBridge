@@ -1,35 +1,54 @@
-// CSP solver core, built directly on the pairwise constraint predicate in
-// compatibility.ts so "is this pair compatible" is defined exactly once and
-// shared between live compatibility checking, live domain pruning, and
-// build search/generation.
+// ============================================================================
+// CONSTRAINT-BASED SEARCH (CBS) 
+// ============================================================================
 //
-// Two pieces:
-//  - pruneDomains: AC-3-style arc-consistency - repeatedly drops candidates
-//    from one category's domain that have zero compatible partner left in
-//    some other category's domain, until nothing more can be dropped. Used
-//    both to filter picker suggestions live and to shrink the search space
-//    before backtrackSearch runs.
-//  - backtrackSearch: MRV-ordered backtracking over the (already-pruned)
-//    domains, either scoped to a subset of categories (others held fixed -
-//    "find a compatible alternative for just this slot") or the full set
-//    ("generate a whole build"), optionally maximizing an objective under a
-//    budget.
+// FORMAL  SPECIFICATION:
+//  1. Variables (X): The 8 PC component categories:
+//     {CPU, GPU, Motherboard, RAM, PSU, Storage, Case, Cooler}
+//  2. Domains (D): The catalog of candidate products for each category.
+//  3. Constraints (C):
+//     - Binary Hardware Arcs: Socket (CPU-Mobo), Memory Type (Mobo-RAM),
+//       Form Factor (Mobo-Case, PSU-Case), Wattage (PSU-GPU), Clearance (Case-GPU).
+//     - Global Capacity/Knapsack Constraint: Total price <= Budget.
+//  4. Objective: Maximize use-case performance benchmark score under budget.
+//
+// ALGORITHMIC PARADIGM STAGES:
+//  - Stage 1: AC-3 (Arc-Consistency 3) Pruning (`pruneDomains`)
+//    Iteratively removes domain values that cannot participate in any valid
+//    binary constraint relationship, shrinking search space before search starts.
+//  - Stage 2: MRV (Minimum Remaining Values) Variable Ordering Heuristic
+//    Selects the most-constrained variable first (smallest remaining domain)
+//    following the "Fail-First" principle to prune dead subtrees early.
+//  - Stage 3: Backtracking Depth-First Search with Branch-and-Bound (`backtrackSearch`)
+//    Recursively explores feasible assignments, checking consistency at each
+//    depth level and pruning branches that mathematically exceed budget.
+// ============================================================================
 
 import type { Category, Product } from '../models/ProductModel';
 import { supabase } from '../lib/supabaseClient';
 import { PORT_KIND_DEFS, buildPortsByPart, checkConstraint, type ConstraintDef, type PortsByPart, type PortRow } from './compatibility';
 
+// ----------------------------------------------------------------------------
+// CSP DEFINITIONS: DOMAINS D_i
+// Maps each variable (Category) to its domain (list of candidate Products).
+// ----------------------------------------------------------------------------
 export type Domains = Partial<Record<Category, Product[]>>;
 
+/**
+ * CONSTRAINT GRAPH: Arc Lookup
+ * Returns all binary constraint definitions connecting category A and category B.
+ */
 function defsForCategories(catA: Category, catB: Category): ConstraintDef[] {
   return PORT_KIND_DEFS.filter(
     (d) => (d.pair[0] === catA && d.pair[1] === catB) || (d.pair[0] === catB && d.pair[1] === catA)
   );
 }
 
-// Categories with no defined constraint between them are compatible by
-// default (e.g. RAM vs GPU) - the graph only asserts positive/negative facts
-// for kinds it actually tracks, same convention as checkConstraint itself.
+/**
+ * CSP BINARY CONSTRAINT PREDICATE: C(partA, partB)
+ * Evaluates whether two parts satisfy all binary hardware constraints connecting them.
+ * Categories with no defined constraints are consistent by default.
+ */
 export function pairCompatible(portsByPart: PortsByPart, partA: Product, partB: Product): boolean {
   for (const def of defsForCategories(partA.category, partB.category)) {
     const [first, second] = def.pair[0] === partA.category ? [partA, partB] : [partB, partA];
@@ -38,9 +57,11 @@ export function pairCompatible(portsByPart: PortsByPart, partA: Product, partB: 
   return true;
 }
 
-// Batched nb_component_ports fetch covering every part across every domain,
-// so pairCompatible can run synchronously (no per-pair network calls) during
-// pruning/search.
+/**
+ * KNOWLEDGE GRAPH PRE-FETCHING
+ * Pre-fetches all port records for every part across domains in a single batch query.
+ * Allows AC-3 and backtracking consistency checks to run purely synchronously in memory.
+ */
 export async function fetchPortsForDomains(domains: Domains): Promise<PortsByPart> {
   const partIds = Array.from(new Set(Object.values(domains).flatMap((list) => (list ?? []).map((p) => p.id))));
   if (partIds.length === 0) return new Map();
@@ -54,9 +75,18 @@ export async function fetchPortsForDomains(domains: Domains): Promise<PortsByPar
   return buildPortsByPart((data ?? []) as PortRow[]);
 }
 
-// Arc-consistency pruning. `fixed` (already-chosen parts, e.g. from the
-// builder's current selections) collapse that category to a singleton
-// domain so their constraints propagate to every other category.
+// ----------------------------------------------------------------------------
+// PARADIGM STAGE 1: AC-3 (ARC-CONSISTENCY 3) DOMAIN PRUNING ALGORITHM
+//
+// Ensures arc-consistency across the constraint network:
+// For every directed arc (catA -> catB), a value 'a' in Domain(catA) is kept
+// IF AND ONLY IF there exists at least one value 'b' in Domain(catB) such that
+// pairCompatible(a, b) is TRUE.
+//
+// If a user selects/anchors a specific part, its domain is collapsed to a
+// singleton ([fixedPart]), immediately propagating its constraints to prune
+// incompatible parts from all other open category domains.
+// ----------------------------------------------------------------------------
 export function pruneDomains(
   domains: Domains,
   portsByPart: PortsByPart,
@@ -68,6 +98,7 @@ export function pruneDomains(
     working[cat] = fixed?.[cat] ? [fixed[cat] as Product] : [...(domains[cat] ?? [])];
   }
 
+  // AC-3 Worklist loop: repeatedly prune until graph reaches a stable fixpoint
   let changed = true;
   while (changed) {
     changed = false;
@@ -77,10 +108,12 @@ export function pruneDomains(
         const domainB = working[catB] ?? [];
         if (domainB.length === 0) continue;
         const domainA = working[catA] ?? [];
+
+        // REVISE(catA, catB): Keep 'a' in domainA only if there is a supporting 'b' in domainB
         const pruned = domainA.filter((a) => domainB.some((b) => pairCompatible(portsByPart, a, b)));
         if (pruned.length !== domainA.length) {
           working[catA] = pruned;
-          changed = true;
+          changed = true; // Domain shrunk; re-propagate to neighboring arcs
         }
       }
     }
@@ -88,26 +121,22 @@ export function pruneDomains(
   return working;
 }
 
+// ----------------------------------------------------------------------------
+// CSP DEFINITIONS: ASSIGNMENTS & SEARCH PARAMETERS
+// An Assignment maps variables (Categories) to assigned values (Products).
+// ----------------------------------------------------------------------------
 export type Assignment = Partial<Record<Category, Product>>;
 
 export interface SearchOptions {
-  // Categories to actually search over; every other category present in
-  // `domains` is treated as fixed to its (assumed singleton) domain entry.
-  // Defaults to every category with more than one candidate.
+  // Subset of variables to search over; unlisted variables are held fixed
   scope?: Category[];
-  // Total price across the full assignment (fixed + searched) must not
-  // exceed this.
+  // Global Knapsack/Budget Constraint: sum(price) <= budget
   budget?: number;
-  // Maximized over the full assignment (fixed + searched parts). Defaults to
-  // 0 for every candidate, which makes search return the first feasible
-  // assignment found under MRV ordering.
+  // Objective Function f(A): returns scalar score to maximize
   objective?: (assignment: Assignment) => number;
-  // Depth-first node cap so a large, weakly-pruned catalog can't make this
-  // hang - search degrades from "optimal" to "best found so far" past this,
-  // which is consistent with the tool's existing performance *estimate*
-  // framing rather than a guaranteed-exhaustive optimizer.
+  // Search Node Cap: limits DFS expansions to avoid exponential worst-case timeouts
   maxNodes?: number;
-  // When true, enables exploratory tie-breaking / diversity among near-optimal builds
+  // Exploratory diversity flag for sampling near-optimal builds
   variety?: boolean;
 }
 
@@ -116,11 +145,26 @@ export interface SearchResult {
   score: number;
 }
 
+// ----------------------------------------------------------------------------
+// PARADIGM STAGE 2 & 3: BACKTRACKING SEARCH WITH MRV & BRANCH-AND-BOUND
+//
+// Explores the state-space tree of candidate hardware configurations:
+//  1. Value Ordering Heuristic: High-impact compute (CPU/GPU) sorted by benchmark
+//     descending; supporting parts sorted by price ascending to conserve budget.
+//  2. MRV (Minimum Remaining Values) Heuristic: Selects the most constrained
+//     variable first (fewest candidate products in domain) to fail fast.
+//  3. Branch-and-Bound Pruning: Calculates the theoretical minimum cost of
+//     remaining unassigned variables. If currentCost + minCostRemaining > budget,
+//     the subtree is pruned immediately without expanding children.
+//  4. Recursive DFS: Assigns consistent values, recurses to the next variable,
+//     and backtracks if no consistent completion exists.
+// ----------------------------------------------------------------------------
 export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, options: SearchOptions = {}): SearchResult {
   const allCategories = Object.keys(domains) as Category[];
   const rawScope = options.scope ?? allCategories.filter((c) => (domains[c]?.length ?? 0) > 1);
   const scope = rawScope.filter((c) => (domains[c]?.length ?? 0) > 0);
 
+  // Separate fixed variables (anchors / singletons) from variables to be searched
   const fixed: Assignment = {};
   for (const cat of allCategories) {
     if (scope.includes(cat)) continue;
@@ -128,9 +172,13 @@ export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, opti
     if (only) fixed[cat] = only;
   }
 
-  // Value ordering heuristic:
-  // - CPU & GPU: sort by benchmark score descending (with subtle jitter when variety=true)
-  // - Supporting categories: sort by price ascending (cheapest first) to leave maximum budget for compute
+  // --------------------------------------------------------------------------
+  // CSP HEURISTIC: DOMAIN VALUE ORDERING
+  // - Compute drivers (CPU, GPU): sort by benchmark score descending to greedily
+  //   evaluate high-performance candidates first.
+  // - Supporting parts: sort by price ascending (cheapest first) to maximize
+  //   the remaining budget ceiling available for compute.
+  // --------------------------------------------------------------------------
   const sortedDomains: Domains = { ...domains };
   for (const cat of allCategories) {
     const list = domains[cat] ?? [];
@@ -149,10 +197,23 @@ export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, opti
     }
   }
 
-  // MRV: search the most-constrained (fewest-candidate) category first
+  // --------------------------------------------------------------------------
+  // CSP HEURISTIC: MRV (MINIMUM REMAINING VALUES) VARIABLE ORDERING
+  // Order search variables dynamically by domain size ascending:
+  //   |Domain(var_0)| <= |Domain(var_1)| <= ... <= |Domain(var_n)|
+  //
+  // "FAIL-FIRST" PRINCIPLE:
+  // Assigning the variable with the fewest candidate choices first minimizes
+  // the branching factor near the root of the search tree and triggers
+  // early failure detection on dead branches before wasting compute deeper.
+  // --------------------------------------------------------------------------
   const ordered = [...scope].sort((a, b) => (sortedDomains[a]?.length ?? 0) - (sortedDomains[b]?.length ?? 0));
 
-  // Branch-and-bound lower bound: compute minimum candidate price for each category
+  // --------------------------------------------------------------------------
+  // BRANCH-AND-BOUND: ADMISSIBLE LOWER-BOUND COST ESTIMATOR
+  // Computes the absolute minimum cost achievable across remaining categories.
+  // Used to prune search paths that will mathematically exceed the budget.
+  // --------------------------------------------------------------------------
   const minCatCost: Partial<Record<Category, number>> = {};
   for (const cat of allCategories) {
     const prices = (sortedDomains[cat] ?? []).map((p) => p.price);
@@ -176,23 +237,36 @@ export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, opti
   const priceOf = (assignment: Assignment): number =>
     Object.values(assignment).reduce((sum: number, p) => sum + (p ? p.price : 0), 0);
 
+  // --------------------------------------------------------------------------
+  // CSP LOCAL CONSISTENCY CHECK
+  // Verifies that assigning 'candidate' to the current variable does not violate
+  // any binary hardware constraint with parts already assigned.
+  // --------------------------------------------------------------------------
   const isConsistentWith = (assignment: Assignment, candidate: Product): boolean =>
     Object.values(assignment).every((other) => !other || pairCompatible(portsByPart, candidate, other));
 
+  // --------------------------------------------------------------------------
+  // RECURSIVE BACKTRACKING DEPTH-FIRST SEARCH (DFS)
+  // --------------------------------------------------------------------------
   const search = (index: number, assignment: Assignment): void => {
+    // 1. Safety Node Cap (prevents infinite/exponential lockup on huge catalog combinations)
     if (nodes >= maxNodes) return;
     nodes += 1;
 
     const full = { ...fixed, ...assignment };
     const currentCost = priceOf(full);
 
-    // Branch and bound: prune if mathematically impossible for remaining parts to fit within budget
+    // 2. Branch-and-Bound Pruning:
+    // If current partial cost + admissible remaining lower bound exceeds budget,
+    // prune this entire subtree immediately (no valid completion exists).
     if (options.budget !== undefined && currentCost + minCostRemaining(index) > options.budget) return;
 
+    // 3. Goal State: All scoped variables have been assigned consistently!
     if (index === ordered.length) {
       const s = options.objective ? options.objective(full) : 0;
       if (s > best.score) best = { assignment: full, score: s };
 
+      // Optional variety sampling for diverse recommendations
       if (options.variety && full.CPU) {
         const pairKey = `${full.CPU.id}_${full.GPU?.id ?? 'no_gpu'}`;
         if (!seenPairs.has(pairKey)) {
@@ -203,27 +277,34 @@ export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, opti
       return;
     }
 
+    // 4. Variable Selection: Next variable according to MRV order
     const cat = ordered[index];
     const isLeafPeripheral = cat === 'Storage' || cat === 'Case' || cat === 'Cooler';
     let leafCount = 0;
 
+    // 5. Value Iteration: Iterate through values in domain sorted by value heuristic
     for (const candidate of sortedDomains[cat] ?? []) {
+      // Constraint Verification: skip candidate if inconsistent with current partial assignment
       if (!isConsistentWith(full, candidate)) continue;
 
-      // Prevent combinatorial blowout at leaf peripheral categories that don't affect objective score
+      // Combinatorial Throttling: avoid deep permutation fan-out on leaf peripheral slots
       if (isLeafPeripheral) {
         leafCount += 1;
         if (leafCount > 3) break;
       }
 
+      // Recurse: forward step with tentative assignment (Category <- Candidate)
       search(index + 1, { ...assignment, [cat]: candidate });
+
+      // Backtrack: state is unwound on return from recursion
       if (nodes >= maxNodes) return;
     }
   };
 
+  // Begin backtracking search at depth 0 with empty tentative assignment
   search(0, {});
 
-  // If variety is requested and multiple viable builds were discovered, randomly pick from top tier
+  // Variety Post-Processing: randomly sample among near-optimal candidate builds
   if (options.variety && topCandidates.length > 1) {
     topCandidates.sort((a, b) => b.score - a.score);
     const bestScore = topCandidates[0].score;
@@ -243,8 +324,14 @@ export interface HybridBuildOptions {
   variety?: boolean;
 }
 
-// Hybrid Anchor Mode: solves for remaining empty/unanchored slots
-// while keeping user-selected anchor components strictly fixed.
+// ----------------------------------------------------------------------------
+// HYBRID ANCHOR MODE: CSP RESOLUTION WITH FIXED VARIABLES
+//
+// When a user pre-selects/anchors one or more parts (e.g., fixed CPU or GPU):
+//  1. Anchors are treated as singleton domains (|D| = 1).
+//  2. AC-3 Domain Pruning propagates anchor constraints to all remaining variables.
+//  3. Backtracking Search solves exclusively for the remaining unanchored variables.
+// ----------------------------------------------------------------------------
 export function solveHybridBuild(
   domains: Domains,
   portsByPart: PortsByPart,
@@ -252,18 +339,19 @@ export function solveHybridBuild(
   options: HybridBuildOptions = {}
 ): SearchResult {
   const allCategories = Object.keys(domains) as Category[];
-  // AC-3 domain pruning: propagates constraints from fixed anchors to all open candidate pools
+
+  // Stage 1: AC-3 Constraint Propagation from fixed anchors
   const pruned = pruneDomains(domains, portsByPart, anchors);
 
-  // Scope: only search over unanchored categories that actually have candidate parts
+  // Stage 2: Scope determination (unanchored variables with candidates)
   const scope = allCategories.filter((c) => !anchors[c] && (pruned[c]?.length ?? 0) > 0);
 
-  // If all categories are anchored, return current assignment
+  // Base Case: If all variables are anchored, return evaluated build immediately
   if (scope.length === 0) {
     return { assignment: { ...anchors }, score: options.objective ? options.objective(anchors) : 0 };
   }
 
-  // Backtracking search over unanchored categories maximizing performance within budget
+  // Stage 3: Backtracking search with MRV over unanchored variables
   let result = backtrackSearch(pruned, portsByPart, {
     scope,
     budget: options.budget,
@@ -272,7 +360,7 @@ export function solveHybridBuild(
     variety: options.variety,
   });
 
-  // If strict budget fails, fall back to best compatible without budget so the over-budget banner can alert the user
+  // Fallback: If no assignment meets budget, return best compatible build for user alerts
   if (!result.assignment && options.budget !== undefined) {
     result = backtrackSearch(pruned, portsByPart, {
       scope,

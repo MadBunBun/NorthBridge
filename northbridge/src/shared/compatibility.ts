@@ -59,6 +59,11 @@ export interface ConstraintDef {
   describeMismatch: (partA: Product, partB: Product, detail: MismatchDetail) => string;
 }
 
+// ----------------------------------------------------------------------------
+// CSP CONSTRAINT GRAPH: BINARY CONSTRAINTS C(X_i, X_j)
+// Defines the arcs of the constraint network connecting pairs of hardware categories.
+// These arcs are directly evaluated by AC-3 domain pruning and Backtracking search.
+// ----------------------------------------------------------------------------
 export const PORT_KIND_DEFS: ConstraintDef[] = [
   {
     kindName: 'Socket',
@@ -108,6 +113,11 @@ export const PORT_KIND_DEFS: ConstraintDef[] = [
 // enough graph data on one side to judge it - same precision-over-recall
 // convention as the rest of this pipeline (missing data is never treated as
 // a violation).
+// ----------------------------------------------------------------------------
+// CSP CONSTRAINT CONSISTENCY CHECKER:
+// Evaluates whether two assigned parts satisfy a specific binary constraint arc.
+// Returns null if consistent (satisfied), or a human-readable violation message.
+// ----------------------------------------------------------------------------
 export function checkConstraint(
   def: ConstraintDef,
   portsByPart: PortsByPart,

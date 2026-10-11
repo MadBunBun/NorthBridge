@@ -561,7 +561,6 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
   const [products, setProducts] = useState<Product[]>([]);
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1025,11 +1024,6 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
       return;
     }
     setProducts((prev) => prev.filter((p) => p.id !== id));
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
   };
 
   const handlePublishToggle = async (product: Product) => {
@@ -1044,23 +1038,6 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
       return;
     }
     await refresh();
-  };
-
-  const toggleSelected = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleSelectAll = () => {
-    setSelectedIds((prev) =>
-      pagedProducts.length > 0 && pagedProducts.every((p) => prev.has(p.id))
-        ? new Set()
-        : new Set(pagedProducts.map((p) => p.id))
-    );
   };
 
   const showsNumberField = form.warrantyUnit !== '' && form.warrantyUnit !== 'No Warranty' && form.warrantyUnit !== 'Lifetime';
@@ -1161,14 +1138,6 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
 
         <div className="products-table">
           <div className="products-table-head">
-            <span className="col-check">
-              <input
-                type="checkbox"
-                checked={pagedProducts.length > 0 && pagedProducts.every((p) => selectedIds.has(p.id))}
-                onChange={toggleSelectAll}
-                aria-label="Select all products"
-              />
-            </span>
             <span className="col-code">CODE</span>
             <span
               className={`col-name col-sortable${sortBy === 'name-asc' || sortBy === 'name-desc' ? ' active' : ''}`}
@@ -1238,15 +1207,6 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ navigateTo, authVM
             const completeness = isProductComplete(product);
             return (
             <div className="products-table-row" key={product.id}>
-              <span className="col-check">
-                <input
-                  type="checkbox"
-                  checked={selectedIds.has(product.id)}
-                  onChange={() => toggleSelected(product.id)}
-                  aria-label={`Select ${product.name}`}
-                />
-              </span>
-
               <span className="col-code">
                 <span className="row-thumb">
                   {product.imageUrl ? <img src={product.imageUrl} alt={product.name} /> : null}
@@ -1965,7 +1925,7 @@ const adminProductsStyles = `
   .products-table-head,
   .products-table-row {
     display: grid;
-    grid-template-columns: 40px 90px 1fr 110px 110px 100px 80px 90px 230px;
+    grid-template-columns: 90px 1fr 110px 110px 100px 80px 90px 230px;
     align-items: center;
     gap: 12px;
     padding: 14px 20px;
@@ -2008,11 +1968,6 @@ const adminProductsStyles = `
 
   .products-table-row:last-child {
     border-bottom: none;
-  }
-
-  .col-check input {
-    accent-color: #1200B7;
-    cursor: pointer;
   }
 
   .col-code {
@@ -2565,7 +2520,7 @@ const adminProductsStyles = `
   @media (max-width: 900px) {
     .products-table-head,
     .products-table-row {
-      grid-template-columns: 32px 70px 1fr 100px 90px 220px;
+      grid-template-columns: 70px 1fr 100px 90px 220px;
     }
     .col-brand,
     .col-stock,

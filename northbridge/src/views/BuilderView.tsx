@@ -314,14 +314,22 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     let pruned: Domains;
 
     if (lockedCount > 0) {
-      // Hybrid Anchor Mode: propagate anchor constraints through AC-3 and solve remaining slots
+      // [CSP Stage 1: AC-3 Arc Consistency with Anchors]
+      // Propagates constraints from user-pinned components to prune all open category domains
       pruned = pruneDomains(domains, portsByPart, anchors);
+
+      // [CSP Stage 2 & 3: MRV Heuristic + Backtracking Search]
+      // Searches over unanchored variables ordered by MRV (smallest domain first)
       result = solveHybridBuild(domains, portsByPart, anchors, { budget, objective, variety: true });
     } else {
-      // Full system generation: all categories searched
+      // [CSP Stage 1: AC-3 Arc-Consistency Domain Pruning]
+      // Shrinks global search space by removing candidates with zero compatible partners
       pruned = pruneDomains(domains, portsByPart);
+
+      // [CSP Stage 2 & 3: MRV Variable Ordering + Backtracking Search with Branch-and-Bound]
       result = backtrackSearch(pruned, portsByPart, { budget, objective, variety: true });
       if (!result.assignment) {
+        // Fallback: relax budget constraint so a compatible baseline is found to alert the user
         result = backtrackSearch(pruned, portsByPart, { objective, variety: true });
       }
     }
