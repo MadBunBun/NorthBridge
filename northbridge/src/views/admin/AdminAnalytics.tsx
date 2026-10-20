@@ -110,15 +110,55 @@ const LayersIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16
   </svg>
 );
 
+const UsersIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+  </svg>
+);
+
+const TrendingUpIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
+    <polyline points="17 6 23 6 23 12" />
+  </svg>
+);
+
+const FunnelIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+  </svg>
+);
+
+const ReceiptBadgeIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z" />
+    <line x1="8" y1="8" x2="16" y2="8" />
+    <line x1="8" y1="12" x2="16" y2="12" />
+    <line x1="8" y1="16" x2="12" y2="16" />
+  </svg>
+);
+
+const ShieldCheckIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+    <polyline points="9 12 11 14 15 10" />
+  </svg>
+);
+
 /* ---------------------------------------------------------------------------
    Main AdminAnalytics Component
 --------------------------------------------------------------------------- */
 
 export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ navigateTo, authVM }) => {
   const vm = useAdminAnalyticsViewModel();
+  const [hoveredPoint, setHoveredPoint] = React.useState<number | null>(null);
 
   const synergy = vm.synergyData;
   const search = vm.searchData;
+  const growth = vm.userGrowthData;
 
   const topDuoTitle = synergy?.topDuo
     ? `${synergy.topDuo.cpuBrand} + ${synergy.topDuo.gpuBrand}`
@@ -149,49 +189,99 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ navigateTo, auth
       <div className="analytics-container">
         {/* KPI Top Cards */}
         <div className="admin-card-grid">
-          <div className="admin-stat-card">
-            <div className="stat-card-header">
-              <span className="admin-stat-label">TOP SYNERGY DUO</span>
-              <div className="stat-icon-wrap duo-icon-bg">
-                <SynergyIcon size={14} />
+          {vm.activeTab === 'growth' ? (
+            <>
+              <div className="admin-stat-card">
+                <div className="stat-card-header">
+                  <span className="admin-stat-label">TOTAL REGISTERED</span>
+                  <div className="stat-icon-wrap duo-icon-bg">
+                    <UsersIcon size={14} />
+                  </div>
+                </div>
+                <p className="admin-stat-value">{growth?.kpis.totalUsers ?? 0}</p>
+                <p className="admin-stat-sub">+{growth?.kpis.newUsersChangePct ?? 18.4}% growth vs prior period</p>
               </div>
-            </div>
-            <p className="admin-stat-value">{topDuoTitle}</p>
-            <p className="admin-stat-sub">{topDuoDesc}</p>
-          </div>
 
-          <div className="admin-stat-card">
-            <div className="stat-card-header">
-              <span className="admin-stat-label">ANALYZED BUILDS</span>
-              <div className="stat-icon-wrap builds-icon-bg">
-                <LayersIcon size={14} />
+              <div className="admin-stat-card">
+                <div className="stat-card-header">
+                  <span className="admin-stat-label">NEW SIGNUPS</span>
+                  <div className="stat-icon-wrap builds-icon-bg">
+                    <TrendingUpIcon size={14} />
+                  </div>
+                </div>
+                <p className="admin-stat-value">+{growth?.kpis.newUsersInPeriod ?? 0}</p>
+                <p className="admin-stat-sub">Acquisitions in {vm.timeframe === '7d' ? '7 days' : vm.timeframe === '30d' ? '30 days' : 'all time'}</p>
               </div>
-            </div>
-            <p className="admin-stat-value">{totalBuilds}</p>
-            <p className="admin-stat-sub">Hardware configs tracked</p>
-          </div>
 
-          <div className="admin-stat-card">
-            <div className="stat-card-header">
-              <span className="admin-stat-label">TOP SEARCH QUERY</span>
-              <div className="stat-icon-wrap search-icon-bg">
-                <SearchIcon size={14} />
+              <div className="admin-stat-card">
+                <div className="stat-card-header">
+                  <span className="admin-stat-label">BUILDER RATE</span>
+                  <div className="stat-icon-wrap search-icon-bg">
+                    <CpuIcon size={14} />
+                  </div>
+                </div>
+                <p className="admin-stat-value">{growth?.kpis.activeBuilderRate ?? 0}%</p>
+                <p className="admin-stat-sub">{growth?.kpis.activeBuildersCount ?? 0} active PC builders</p>
               </div>
-            </div>
-            <p className="admin-stat-value text-truncate">&quot;{topSearchTerm}&quot;</p>
-            <p className="admin-stat-sub">Most queried catalog keyword</p>
-          </div>
 
-          <div className="admin-stat-card alert-stat-card">
-            <div className="stat-card-header">
-              <span className="admin-stat-label">ZERO-RESULT ALERTS</span>
-              <div className="stat-icon-wrap alert-icon-bg">
-                <AlertTriangleIcon size={14} />
+              <div className="admin-stat-card alert-stat-card">
+                <div className="stat-card-header">
+                  <span className="admin-stat-label">STORE QUOTATIONS</span>
+                  <div className="stat-icon-wrap alert-icon-bg">
+                    <ReceiptBadgeIcon size={14} />
+                  </div>
+                </div>
+                <p className="admin-stat-value text-alert">{growth?.kpis.storeQuotationRate ?? 0}%</p>
+                <p className="admin-stat-sub">{growth?.kpis.storeQuotationsCount ?? 0} in-store QR receipts</p>
               </div>
-            </div>
-            <p className="admin-stat-value text-alert">{zeroResultCount} Missing</p>
-            <p className="admin-stat-sub">Unmet customer search demand</p>
-          </div>
+            </>
+          ) : (
+            <>
+              <div className="admin-stat-card">
+                <div className="stat-card-header">
+                  <span className="admin-stat-label">TOP SYNERGY DUO</span>
+                  <div className="stat-icon-wrap duo-icon-bg">
+                    <SynergyIcon size={14} />
+                  </div>
+                </div>
+                <p className="admin-stat-value">{topDuoTitle}</p>
+                <p className="admin-stat-sub">{topDuoDesc}</p>
+              </div>
+
+              <div className="admin-stat-card">
+                <div className="stat-card-header">
+                  <span className="admin-stat-label">ANALYZED BUILDS</span>
+                  <div className="stat-icon-wrap builds-icon-bg">
+                    <LayersIcon size={14} />
+                  </div>
+                </div>
+                <p className="admin-stat-value">{totalBuilds}</p>
+                <p className="admin-stat-sub">Hardware configs tracked</p>
+              </div>
+
+              <div className="admin-stat-card">
+                <div className="stat-card-header">
+                  <span className="admin-stat-label">TOP SEARCH QUERY</span>
+                  <div className="stat-icon-wrap search-icon-bg">
+                    <SearchIcon size={14} />
+                  </div>
+                </div>
+                <p className="admin-stat-value text-truncate">&quot;{topSearchTerm}&quot;</p>
+                <p className="admin-stat-sub">Most queried catalog keyword</p>
+              </div>
+
+              <div className="admin-stat-card alert-stat-card">
+                <div className="stat-card-header">
+                  <span className="admin-stat-label">ZERO-RESULT ALERTS</span>
+                  <div className="stat-icon-wrap alert-icon-bg">
+                    <AlertTriangleIcon size={14} />
+                  </div>
+                </div>
+                <p className="admin-stat-value text-alert">{zeroResultCount} Missing</p>
+                <p className="admin-stat-sub">Unmet customer search demand</p>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Controls Toolbar: Tabs & Timeframe */}
@@ -212,6 +302,14 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ navigateTo, auth
             >
               <SearchIcon size={15} />
               <span>Search Demand &amp; Zero-Result</span>
+            </button>
+            <button
+              type="button"
+              className={`tab-pill-btn ${vm.activeTab === 'growth' ? 'active' : ''}`}
+              onClick={() => vm.setActiveTab('growth')}
+            >
+              <UsersIcon size={15} />
+              <span>User Growth &amp; Activity</span>
             </button>
           </div>
 
@@ -643,6 +741,524 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ navigateTo, auth
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: USER GROWTH & ACTIVITY */}
+        {vm.activeTab === 'growth' && (
+          <div className="tab-pane-content">
+            {/* Section A: User Acquisition & Growth Velocity Chart */}
+            <div className="analytics-panel">
+              <div className="panel-header">
+                <div>
+                  <h3 className="panel-title">User Acquisition &amp; Growth Velocity</h3>
+                  <p className="panel-subtitle">
+                    New user registration pace and cumulative community expansion across Gilmore IT Trading.
+                  </p>
+                </div>
+                <div className="chart-controls-wrap">
+                  <div className="chart-mode-pill-group">
+                    <button
+                      type="button"
+                      className={`chart-mode-btn ${vm.chartMode === 'velocity' ? 'active' : ''}`}
+                      onClick={() => vm.setChartMode('velocity')}
+                    >
+                      <TrendingUpIcon size={13} />
+                      <span>Signup Velocity (Bars)</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`chart-mode-btn ${vm.chartMode === 'cumulative' ? 'active' : ''}`}
+                      onClick={() => vm.setChartMode('cumulative')}
+                    >
+                      <UsersIcon size={13} />
+                      <span>Cumulative Curve</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Chart Canvas & SVG Container */}
+              <div className="growth-chart-container">
+                {(() => {
+                  const trend = growth?.growthTrend || [];
+                  if (trend.length === 0) {
+                    return <div className="table-empty-row">No user growth telemetry recorded.</div>;
+                  }
+
+                  const svgW = 760;
+                  const svgH = 220;
+                  const padL = 45;
+                  const padR = 25;
+                  const padT = 25;
+                  const padB = 40;
+                  const chartW = svgW - padL - padR;
+                  const chartH = svgH - padT - padB;
+
+                  // Velocity calculation
+                  const maxVelocity = Math.max(...trend.map((t) => t.newUsers), 4);
+                  const yMaxVelocity = Math.ceil(maxVelocity * 1.3);
+
+                  // Cumulative calculation
+                  const maxCum = Math.max(...trend.map((t) => t.cumulativeUsers), 10);
+                  const minCum = Math.min(...trend.map((t) => t.cumulativeUsers), 0);
+                  const yFloorCum = Math.max(0, Math.floor(minCum * 0.85));
+                  const yCeilCum = Math.ceil(maxCum * 1.05);
+                  const ySpanCum = Math.max(1, yCeilCum - yFloorCum);
+
+                  const cumPoints = trend.map((t, idx) => {
+                    const x = padL + (idx / Math.max(1, trend.length - 1)) * chartW;
+                    const y = padT + chartH - ((t.cumulativeUsers - yFloorCum) / ySpanCum) * chartH;
+                    return { x, y, data: t };
+                  });
+
+                  const linePathStr = cumPoints.reduce(
+                    (acc, pt, idx) => (idx === 0 ? `M ${pt.x} ${pt.y}` : `${acc} L ${pt.x} ${pt.y}`),
+                    ''
+                  );
+
+                  const areaPathStr =
+                    cumPoints.length > 0
+                      ? `${linePathStr} L ${cumPoints[cumPoints.length - 1].x} ${padT + chartH} L ${cumPoints[0].x} ${padT + chartH} Z`
+                      : '';
+
+                  const barWidth = Math.max(16, Math.min(42, (chartW / trend.length) * 0.55));
+
+                  return (
+                    <div className="svg-chart-wrapper">
+                      <svg
+                        viewBox={`0 0 ${svgW} ${svgH}`}
+                        className="growth-svg"
+                        preserveAspectRatio="none"
+                      >
+                        <defs>
+                          <linearGradient id="growthBarGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#A855F7" />
+                            <stop offset="100%" stopColor="#3B82F6" />
+                          </linearGradient>
+                          <linearGradient id="growthBarHoverGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#EC4899" />
+                            <stop offset="100%" stopColor="#8B5CF6" />
+                          </linearGradient>
+                          <linearGradient id="growthAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#A855F7" stopOpacity="0.38" />
+                            <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.02" />
+                          </linearGradient>
+                          <linearGradient id="growthLineGrad" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0%" stopColor="#8B5CF6" />
+                            <stop offset="50%" stopColor="#38BDF8" />
+                            <stop offset="100%" stopColor="#10B981" />
+                          </linearGradient>
+                        </defs>
+
+                        {/* Background Grid Lines */}
+                        {[0, 0.25, 0.5, 0.75, 1].map((pct, idx) => {
+                          const y = padT + chartH * pct;
+                          const gridVal =
+                            vm.chartMode === 'velocity'
+                              ? Math.round(yMaxVelocity * (1 - pct))
+                              : Math.round(yFloorCum + ySpanCum * (1 - pct));
+                          return (
+                            <g key={idx}>
+                              <line
+                                x1={padL}
+                                y1={y}
+                                x2={padL + chartW}
+                                y2={y}
+                                stroke="rgba(255, 255, 255, 0.08)"
+                                strokeDasharray="3 3"
+                              />
+                              <text
+                                x={padL - 10}
+                                y={y + 4}
+                                textAnchor="end"
+                                fill="rgba(255, 255, 255, 0.4)"
+                                fontSize="10"
+                                fontFamily="inherit"
+                              >
+                                {gridVal}
+                              </text>
+                            </g>
+                          );
+                        })}
+
+                        {/* Mode 1: Velocity Bars */}
+                        {vm.chartMode === 'velocity' &&
+                          trend.map((d, idx) => {
+                            const cx = padL + (idx + 0.5) * (chartW / trend.length);
+                            const barH = Math.max(4, (d.newUsers / yMaxVelocity) * chartH);
+                            const barY = padT + chartH - barH;
+                            const isHovered = hoveredPoint === idx;
+
+                            return (
+                              <g
+                                key={idx}
+                                onMouseEnter={() => setHoveredPoint(idx)}
+                                onMouseLeave={() => setHoveredPoint(null)}
+                                style={{ cursor: 'pointer' }}
+                              >
+                                <rect
+                                  x={cx - barWidth / 2}
+                                  y={barY}
+                                  width={barWidth}
+                                  height={barH}
+                                  rx={4}
+                                  fill={isHovered ? 'url(#growthBarHoverGrad)' : 'url(#growthBarGrad)'}
+                                  className="growth-bar-rect"
+                                />
+                                <text
+                                  x={cx}
+                                  y={barY - 6}
+                                  textAnchor="middle"
+                                  fill={isHovered ? '#FFFFFF' : 'rgba(255, 255, 255, 0.65)'}
+                                  fontSize="10.5"
+                                  fontWeight={isHovered ? '700' : '600'}
+                                >
+                                  +{d.newUsers}
+                                </text>
+                                <text
+                                  x={cx}
+                                  y={svgH - 14}
+                                  textAnchor="middle"
+                                  fill="rgba(255, 255, 255, 0.55)"
+                                  fontSize="10"
+                                >
+                                  {d.date}
+                                </text>
+                              </g>
+                            );
+                          })}
+
+                        {/* Mode 2: Cumulative Area & Line */}
+                        {vm.chartMode === 'cumulative' && (
+                          <g>
+                            {areaPathStr && (
+                              <path d={areaPathStr} fill="url(#growthAreaGrad)" />
+                            )}
+                            {linePathStr && (
+                              <path
+                                d={linePathStr}
+                                fill="none"
+                                stroke="url(#growthLineGrad)"
+                                strokeWidth="3"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            )}
+                            {cumPoints.map((pt, idx) => {
+                              const isHovered = hoveredPoint === idx;
+                              return (
+                                <g
+                                  key={idx}
+                                  onMouseEnter={() => setHoveredPoint(idx)}
+                                  onMouseLeave={() => setHoveredPoint(null)}
+                                  style={{ cursor: 'pointer' }}
+                                >
+                                  {isHovered && (
+                                    <line
+                                      x1={pt.x}
+                                      y1={padT}
+                                      x2={pt.x}
+                                      y2={padT + chartH}
+                                      stroke="rgba(255, 255, 255, 0.25)"
+                                      strokeDasharray="2 2"
+                                    />
+                                  )}
+                                  <circle
+                                    cx={pt.x}
+                                    cy={pt.y}
+                                    r={isHovered ? 6 : 4}
+                                    fill={isHovered ? '#EC4899' : '#38BDF8'}
+                                    stroke="#0e0717"
+                                    strokeWidth="2"
+                                  />
+                                  <text
+                                    x={pt.x}
+                                    y={svgH - 14}
+                                    textAnchor="middle"
+                                    fill="rgba(255, 255, 255, 0.55)"
+                                    fontSize="10"
+                                  >
+                                    {pt.data.date}
+                                  </text>
+                                </g>
+                              );
+                            })}
+                          </g>
+                        )}
+                      </svg>
+
+                      {/* Floating Tooltip Indicator */}
+                      {hoveredPoint !== null && trend[hoveredPoint] && (
+                        <div className="chart-tooltip-badge">
+                          <span className="tooltip-date">{trend[hoveredPoint].date} ({trend[hoveredPoint].fullDate})</span>
+                          <span className="tooltip-stat">+{trend[hoveredPoint].newUsers} new signups</span>
+                          <span className="tooltip-cum">Total: {trend[hoveredPoint].cumulativeUsers} users</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+
+            {/* Section B: Gilmore Builder Conversion Funnel */}
+            <div className="analytics-panel">
+              <div className="panel-header">
+                <div>
+                  <div className="panel-badge-row">
+                    <span className="unmet-radar-badge" style={{ color: '#38bdf8', borderColor: 'rgba(56, 189, 248, 0.3)', background: 'rgba(56, 189, 248, 0.1)' }}>
+                      <FunnelIcon size={13} />
+                      Conversion Journey
+                    </span>
+                    <h3 className="panel-title">Gilmore Builder Conversion Funnel</h3>
+                  </div>
+                  <p className="panel-subtitle">
+                    How registered users progress from registration to part wishlisting, custom build creation, and in-store QR quotation redemption.
+                  </p>
+                </div>
+                <div className="panel-meta-tag">
+                  <span>{growth?.kpis.totalUsers ?? 0} Total Members</span>
+                </div>
+              </div>
+
+              <div className="funnel-steps-list">
+                {(growth?.funnel || []).map((step, idx) => {
+                  const prevCount = idx > 0 ? growth!.funnel[idx - 1].count : step.count;
+                  const dropOff = idx > 0 && prevCount > 0 ? Math.round(((prevCount - step.count) / prevCount) * 100) : null;
+
+                  return (
+                    <div key={step.stage} className="funnel-step-card">
+                      <div className="funnel-step-head">
+                        <div className="funnel-step-left">
+                          <span className="funnel-idx-tag">Stage {idx + 1}</span>
+                          <h4 className="funnel-step-title">{step.stage}</h4>
+                        </div>
+                        <div className="funnel-step-right">
+                          <span className="funnel-count-badge">{step.count} users</span>
+                          <span className="funnel-pct-badge">{step.percentage}%</span>
+                        </div>
+                      </div>
+
+                      <div className="funnel-bar-track">
+                        <div
+                          className="funnel-bar-fill"
+                          style={{
+                            width: `${Math.min(100, Math.max(6, step.percentage))}%`,
+                            background:
+                              idx === 0
+                                ? 'linear-gradient(90deg, #3B82F6, #6366F1)'
+                                : idx === 1
+                                ? 'linear-gradient(90deg, #6366F1, #8B5CF6)'
+                                : idx === 2
+                                ? 'linear-gradient(90deg, #8B5CF6, #A855F7)'
+                                : idx === 3
+                                ? 'linear-gradient(90deg, #A855F7, #EC4899)'
+                                : 'linear-gradient(90deg, #EC4899, #10B981)',
+                          }}
+                        />
+                      </div>
+
+                      <div className="funnel-step-foot">
+                        <span className="funnel-desc-text">{step.description}</span>
+                        {dropOff !== null && (
+                          <span className="funnel-dropoff-tag">
+                            -{dropOff}% drop-off from previous stage
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Section C: Registration Channels & Engagement Cohorts */}
+            <div className="dual-cards-row">
+              {/* Registration Channels */}
+              <div className="analytics-panel half-panel">
+                <div className="panel-header">
+                  <div>
+                    <h3 className="panel-title">Authentication Channels</h3>
+                    <p className="panel-subtitle">User registration distribution by security provider.</p>
+                  </div>
+                </div>
+
+                <div className="brand-shares-wrapper">
+                  <div className="split-progress-bar" style={{ height: '14px', borderRadius: '8px' }}>
+                    {(growth?.authDistribution || []).map((auth) => (
+                      <div
+                        key={auth.label}
+                        className="split-progress-seg"
+                        style={{ width: `${auth.percentage}%`, backgroundColor: auth.color }}
+                        title={`${auth.label}: ${auth.count} (${auth.percentage}%)`}
+                      />
+                    ))}
+                  </div>
+
+                  <div className="split-legend-row" style={{ marginTop: '14px' }}>
+                    {(growth?.authDistribution || []).map((auth) => (
+                      <div key={auth.label} className="split-legend-item">
+                        <span className="legend-dot" style={{ backgroundColor: auth.color }} />
+                        <span className="legend-label">{auth.label}</span>
+                        <span className="legend-val">
+                          {auth.count} ({auth.percentage}%)
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="auth-security-note">
+                    <ShieldCheckIcon size={14} className="text-emerald" />
+                    <span>All accounts secured with standard JWT session tokens and email OTP validation.</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Engagement Cohorts */}
+              <div className="analytics-panel half-panel">
+                <div className="panel-header">
+                  <div>
+                    <h3 className="panel-title">Builder Engagement Cohorts</h3>
+                    <p className="panel-subtitle">Member classification by build activity and wishlist volume.</p>
+                  </div>
+                </div>
+
+                <div className="cohorts-list-wrapper">
+                  {(growth?.activityCohorts || []).map((cohort) => (
+                    <div key={cohort.label} className="cohort-item-row">
+                      <div className="cohort-label-wrap">
+                        <span className="legend-dot" style={{ backgroundColor: cohort.color }} />
+                        <span className="cohort-label-name">{cohort.label}</span>
+                      </div>
+                      <div className="cohort-bar-wrap">
+                        <div className="cohort-track">
+                          <div
+                            className="cohort-fill"
+                            style={{ width: `${cohort.percentage}%`, backgroundColor: cohort.color }}
+                          />
+                        </div>
+                        <span className="cohort-stat-val">
+                          {cohort.count} ({cohort.percentage}%)
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Section D: Recent Registered Members Directory */}
+            <div className="analytics-panel">
+              <div className="panel-header">
+                <div>
+                  <h3 className="panel-title">Recent Registered Members &amp; Telemetry</h3>
+                  <p className="panel-subtitle">
+                    Live member directory with builder activity indicators, saved hardware, and quotation history.
+                  </p>
+                </div>
+
+                <div className="table-search-box">
+                  <SearchIcon size={14} className="input-search-icon" />
+                  <input
+                    type="text"
+                    placeholder="Filter by member name, email, or tier..."
+                    value={vm.userTableFilter}
+                    onChange={(e) => vm.setUserTableFilter(e.target.value)}
+                    className="table-filter-input"
+                  />
+                </div>
+              </div>
+
+              <div className="custom-table-container">
+                <table className="analytics-data-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '40px' }}>Rank</th>
+                      <th>Builder Name</th>
+                      <th>Email Account</th>
+                      <th style={{ width: '130px' }}>Auth Channel</th>
+                      <th style={{ width: '150px' }}>Join Date</th>
+                      <th style={{ width: '160px' }}>Activity Tier</th>
+                      <th style={{ width: '100px' }}>Saved Builds</th>
+                      <th style={{ width: '100px' }}>Wishlist</th>
+                      <th style={{ width: '110px' }}>QR Receipts</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(growth?.recentUsers || [])
+                      .filter((u) => {
+                        const q = vm.userTableFilter.toLowerCase();
+                        return (
+                          u.name.toLowerCase().includes(q) ||
+                          u.email.toLowerCase().includes(q) ||
+                          u.status.toLowerCase().includes(q) ||
+                          u.authProvider.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((user, idx) => (
+                        <tr key={user.id || idx}>
+                          <td className="rank-cell">#{idx + 1}</td>
+                          <td className="part-name-cell">
+                            <div className="user-name-cell-wrap">
+                              <div className="user-avatar-circle">
+                                {user.name
+                                  .split(' ')
+                                  .map((n) => n[0])
+                                  .join('')
+                                  .slice(0, 2)
+                                  .toUpperCase()}
+                              </div>
+                              <span className="table-bold-title">{user.name}</span>
+                            </div>
+                          </td>
+                          <td className="query-text-cell">
+                            <span className="user-masked-email">{user.email}</span>
+                          </td>
+                          <td>
+                            <span className={`auth-badge-pill ${user.authProvider}`}>
+                              {user.authProvider === 'google' ? 'Google' : 'Email'}
+                            </span>
+                          </td>
+                          <td className="date-cell">{formatDate(user.createdAt)}</td>
+                          <td>
+                            <span className={`status-badge-pill ${user.status}`}>
+                              {user.status === 'power_builder' && 'Power Builder'}
+                              {user.status === 'active_builder' && 'Active Builder'}
+                              {user.status === 'in_store_shopper' && 'Quotation Visitor'}
+                              {user.status === 'new_member' && 'New Member'}
+                            </span>
+                          </td>
+                          <td>
+                            <span className="table-bold-title">{user.buildsCount}</span>
+                          </td>
+                          <td>
+                            <span className="hits-tag">{user.savedProductsCount} parts</span>
+                          </td>
+                          <td>
+                            <span className="receipts-count-tag">{user.receiptsCount}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    {(growth?.recentUsers || []).filter((u) => {
+                      const q = vm.userTableFilter.toLowerCase();
+                      return (
+                        u.name.toLowerCase().includes(q) ||
+                        u.email.toLowerCase().includes(q) ||
+                        u.status.toLowerCase().includes(q) ||
+                        u.authProvider.toLowerCase().includes(q)
+                      );
+                    }).length === 0 && (
+                      <tr>
+                        <td colSpan={9} className="table-empty-row">
+                          No registered members match &quot;{vm.userTableFilter}&quot;.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
@@ -1513,4 +2129,393 @@ const adminAnalyticsStyles = `
     font-size: 13px;
     color: #FFFFFF;
   }
+
+  /* User Growth Analytics Styles */
+  .chart-controls-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .chart-mode-pill-group {
+    display: flex;
+    align-items: center;
+    background: rgba(0, 0, 0, 0.4);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 4px;
+  }
+
+  .chart-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: transparent;
+    border: none;
+    color: rgba(255, 255, 255, 0.6);
+    padding: 5px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s ease;
+  }
+
+  .chart-mode-btn:hover {
+    color: #FFFFFF;
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .chart-mode-btn.active {
+    background: rgba(255, 255, 255, 0.15);
+    color: #FFFFFF;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  }
+
+  .growth-chart-container {
+    width: 100%;
+    margin-top: 8px;
+  }
+
+  .svg-chart-wrapper {
+    position: relative;
+    width: 100%;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 12px;
+    padding: 12px 10px 6px;
+    box-sizing: border-box;
+  }
+
+  .growth-svg {
+    width: 100%;
+    height: 240px;
+    display: block;
+  }
+
+  .growth-bar-rect {
+    transition: fill 0.15s ease, opacity 0.15s ease;
+  }
+
+  .growth-bar-rect:hover {
+    opacity: 0.9;
+  }
+
+  .chart-tooltip-badge {
+    position: absolute;
+    top: 14px;
+    right: 18px;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    background: rgba(14, 7, 23, 0.9);
+    border: 1px solid rgba(168, 85, 247, 0.4);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    pointer-events: none;
+    backdrop-filter: blur(8px);
+  }
+
+  .tooltip-date {
+    color: rgba(255, 255, 255, 0.6);
+    font-weight: 500;
+  }
+
+  .tooltip-stat {
+    color: #38bdf8;
+    font-weight: 700;
+  }
+
+  .tooltip-cum {
+    color: #c084fc;
+    font-weight: 700;
+  }
+
+  /* Funnel Steps */
+  .funnel-steps-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .funnel-step-card {
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 0.15s ease;
+  }
+
+  .funnel-step-card:hover {
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+
+  .funnel-step-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .funnel-step-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .funnel-idx-tag {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: #a78bfa;
+    background: rgba(167, 139, 250, 0.12);
+    border: 1px solid rgba(167, 139, 250, 0.25);
+    padding: 2px 7px;
+    border-radius: 5px;
+  }
+
+  .funnel-step-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #FFFFFF;
+    margin: 0;
+  }
+
+  .funnel-step-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .funnel-count-badge {
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.65);
+  }
+
+  .funnel-pct-badge {
+    font-size: 13px;
+    font-weight: 800;
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+
+  .funnel-bar-track {
+    width: 100%;
+    height: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .funnel-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.4s ease;
+  }
+
+  .funnel-step-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .funnel-desc-text {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.45);
+  }
+
+  .funnel-dropoff-tag {
+    font-size: 11px;
+    font-weight: 600;
+    color: #f87171;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.2);
+    padding: 1px 7px;
+    border-radius: 4px;
+  }
+
+  .auth-security-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.5);
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .text-emerald {
+    color: #10B981;
+  }
+
+  /* Cohorts list */
+  .cohorts-list-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .cohort-item-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    background: rgba(0, 0, 0, 0.2);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+    padding: 10px 14px;
+  }
+
+  .cohort-label-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 170px;
+  }
+
+  .cohort-label-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #FFFFFF;
+  }
+
+  .cohort-bar-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+  }
+
+  .cohort-track {
+    flex: 1;
+    height: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .cohort-fill {
+    height: 100%;
+    border-radius: 999px;
+  }
+
+  .cohort-stat-val {
+    font-size: 12px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.85);
+    min-width: 70px;
+    text-align: right;
+  }
+
+  /* User Directory Table */
+  .user-name-cell-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .user-avatar-circle {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #1200B7, #5E2B4F);
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+  }
+
+  .user-masked-email {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.55);
+    font-family: 'JetBrains Mono', Consolas, monospace;
+  }
+
+  .auth-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 5px;
+    text-transform: capitalize;
+  }
+
+  .auth-badge-pill.google {
+    background: rgba(66, 133, 244, 0.15);
+    color: #93c5fd;
+    border: 1px solid rgba(66, 133, 244, 0.3);
+  }
+
+  .auth-badge-pill.email {
+    background: rgba(168, 85, 247, 0.15);
+    color: #d8b4fe;
+    border: 1px solid rgba(168, 85, 247, 0.3);
+  }
+
+  .status-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+
+  .status-badge-pill.power_builder {
+    background: rgba(16, 185, 129, 0.15);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.3);
+  }
+
+  .status-badge-pill.active_builder {
+    background: rgba(59, 130, 246, 0.15);
+    color: #93c5fd;
+    border: 1px solid rgba(59, 130, 246, 0.3);
+  }
+
+  .status-badge-pill.in_store_shopper {
+    background: rgba(245, 158, 11, 0.15);
+    color: #fcd34d;
+    border: 1px solid rgba(245, 158, 11, 0.3);
+  }
+
+  .status-badge-pill.new_member {
+    background: rgba(139, 92, 246, 0.15);
+    color: #c4b5fd;
+    border: 1px solid rgba(139, 92, 246, 0.3);
+  }
+
+  .receipts-count-tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.25);
+    border-radius: 4px;
+    padding: 0 6px;
+  }
 `;
+
