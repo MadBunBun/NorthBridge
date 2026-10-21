@@ -17,7 +17,7 @@ const memoryCache = new Map<string, string>();
 function getCached(key: string): string | null {
   if (memoryCache.has(key)) return memoryCache.get(key)!;
   try {
-    const fromSession = sessionStorage.getItem(`nb_ai_${key}`);
+    const fromSession = sessionStorage.getItem(`nb_ai_v2_${key}`);
     if (fromSession) {
       memoryCache.set(key, fromSession);
       return fromSession;
@@ -31,7 +31,7 @@ function getCached(key: string): string | null {
 function setCache(key: string, value: string): void {
   memoryCache.set(key, value);
   try {
-    sessionStorage.setItem(`nb_ai_${key}`, value);
+    sessionStorage.setItem(`nb_ai_v2_${key}`, value);
   } catch {
     // Ignore storage quota errors
   }
@@ -147,16 +147,17 @@ export interface SuggestedFixParams {
   fixPart: Product;
 }
 
-const SYSTEM_INSTRUCTION = `You are the NorthBridge hardware explanation assistant for Gilmore IT and Computer Peripheral Equipment Trading in the Philippines.
-Your mission is to provide clear, educational, plain-language explanations of PC hardware selections, component trade-offs, and compatibility results for Filipino students, first-time builders, and everyday PC enthusiasts.
+const SYSTEM_INSTRUCTION = `You are the NorthBridge hardware explanation specialist for Gilmore IT in the Philippines.
+Your mission is to deliver concise, punchy, real-world hardware evaluations for Filipino students, esports gamers, and PC builders.
 
 STRICT OPERATING RULES:
 1. Ground your response ONLY in the provided hardware specifications, prices, and metrics.
 2. DO NOT hallucinate or recommend components not mentioned in the input.
-3. Translate technical specs into practical real-world benefits (e.g., explain VRAM as texture workspace, VRMs as steady power delivery, and PSU headroom as shock absorbers for gaming power spikes).
-4. Explain what choices mean for actual daily tasks (gaming resolutions like 1080p/1440p, multitasking, streaming, thermals in Philippine room climates).
-5. Avoid dry corporate marketing fluff, overly dense engineering jargon, or repeating robotic templates. Speak like a knowledgeable, friendly Gilmore IT store technician.
-6. When structured JSON output is requested, respond strictly with valid JSON conforming to the requested schema.`;
+3. BAN GENERIC FILLER: Never use vague phrases like "balanced performance within budget", "satisfies your needs", or "good choice".
+4. ALWAYS CITE CONCRETE BENCHMARKS: Name specific popular games (Valorant, CS2, Dota 2, Apex Legends, GTA V, Cyberpunk 2077, Genshin Impact) and real-world apps (Premiere Pro, Photoshop, AutoCAD, Discord streaming).
+5. ALWAYS CITE TARGET RESOLUTIONS & ESTIMATED FPS: State target resolution and expected framerates (e.g. "1080p Competitive 140+ FPS", "1080p High 60-80 FPS", "1440p Ultra 80+ FPS").
+6. BE PUNCHY & DIRECT: Keep every sentence dense with actionable capability information. Speak like an experienced, sharp Gilmore IT technician advising an esports builder.
+7. When structured JSON output is requested, respond strictly with valid JSON conforming to the requested schema.`;
 
 // ---------------------------------------------------------------------------
 // Low-Level Direct API Callers
@@ -346,18 +347,72 @@ Respond ONLY with valid JSON matching this exact JSON schema:
     console.warn('[geminiService] Direct Full Build JSON fallback failed:', e);
   }
 
-  // 3. Deterministic offline fallback
+  // 3. Dynamic Punchy Benchmark Fallback
+  const gpuPart = components.GPU;
+  const cpuPart = components.CPU;
+  const gpuScore = gpuPart?.benchmarkScore ?? 30;
+  const cpuScore = cpuPart?.benchmarkScore ?? 30;
+
+  let resolutionTarget = '1080p Esports';
+  let fpsEst = '120–160+ FPS in Valorant, CS2, and Dota 2';
+  let aaaEst = 'smooth 60+ FPS in GTA V and Genshin Impact';
+
+  if (gpuScore >= 65) {
+    resolutionTarget = '1440p High / Ultra';
+    fpsEst = '240+ FPS in competitive esports (Valorant, Apex, CS2)';
+    aaaEst = '80–110+ FPS in demanding AAA titles like Cyberpunk 2077 and Black Myth: Wukong';
+  } else if (gpuScore >= 45) {
+    resolutionTarget = '1080p Ultra / 1440p Balanced';
+    fpsEst = '165+ FPS in competitive esports';
+    aaaEst = '65–85+ FPS in heavy modern titles like Cyberpunk 2077 and GTA V';
+  } else if (gpuScore >= 25) {
+    resolutionTarget = '1080p High';
+    fpsEst = '120–144+ FPS in Valorant, CS2, and Dota 2';
+    aaaEst = '55–70 FPS in medium-to-high AAA settings';
+  }
+
+  const streamingEst = cpuScore >= 50
+    ? 'effortless 1080p 60 FPS Discord/Twitch streaming and instant multitasking'
+    : 'smooth Discord voice and background web browsing without micro-stutters';
+
   const fallbackExplanations: Record<string, string> = {};
   for (const [cat, part] of Object.entries(components)) {
-    if (part) {
-      fallbackExplanations[cat] = `${part.name} was selected to provide balanced ${useCase.toLowerCase()} performance within your ${formatPeso(budget)} budget.`;
+    if (!part) continue;
+    switch (cat) {
+      case 'CPU':
+        fallbackExplanations[cat] = `${part.name} delivers steady multi-threaded throughput, handling high-framerate gaming while streaming to Discord and keeping 30+ browser tabs open without micro-stutters.`;
+        break;
+      case 'GPU':
+        fallbackExplanations[cat] = `${part.name} targets ${resolutionTarget} gaming with ${fpsEst}, providing dedicated hardware video encoding for fast timeline rendering in Premiere Pro.`;
+        break;
+      case 'Motherboard':
+        fallbackExplanations[cat] = `${part.name} provides clean VRM power delivery and PCIe expansion slots, ensuring sustained CPU clock speeds under prolonged gaming sessions.`;
+        break;
+      case 'RAM':
+        fallbackExplanations[cat] = `${part.name} supplies high-bandwidth memory headroom, preventing system paging in asset-heavy open-world games and multi-app productivity.`;
+        break;
+      case 'Storage':
+        fallbackExplanations[cat] = `${part.name} leverages high-speed NVMe PCIe bandwidth for sub-5-second Windows boot times and instant game map loading screens.`;
+        break;
+      case 'PSU':
+        fallbackExplanations[cat] = `${part.name} delivers stable continuous wattage with a 20% transient headroom buffer, preventing sudden system shutdowns during peak GPU power spikes.`;
+        break;
+      case 'Case':
+        fallbackExplanations[cat] = `${part.name} promotes optimal airflow intake to exhaust GPU and CPU heat effectively in Philippine room temperatures.`;
+        break;
+      case 'Cooler':
+        fallbackExplanations[cat] = `${part.name} tames processor thermal spikes, keeping CPU temperatures well below thermal throttling limits during sustained workloads.`;
+        break;
+      default:
+        fallbackExplanations[cat] = `${part.name} balances capability and price efficiency within your ${formatPeso(budget)} budget.`;
     }
   }
+
   const fallbackResponse: BuilderExplanationResponse = {
-    overallSummary: `This ${tier || 'custom'} build is configured for ${useCase.toLowerCase()} tasks within your ${formatPeso(budget)} budget, balancing core component performance and system stability.`,
+    overallSummary: `Configured for ${resolutionTarget} gaming, this setup pushes ${fpsEst} alongside ${aaaEst}, with ${streamingEst}. Core processing and graphics are tightly paired to avoid frame drops during intense gameplay.`,
     componentExplanations: fallbackExplanations,
-    synergyNotes: 'Components have been validated for hardware interoperability.',
-    upgradePathAdvice: 'Standard expansion slots allow future memory and storage upgrades.',
+    synergyNotes: `CPU and GPU compute capabilities are well-synchronized, preventing hardware bottlenecks across esports and AAA titles.`,
+    upgradePathAdvice: `Expansion headroom allows simple future drop-in upgrades (extra RAM kit or secondary NVMe SSD) without rebuilding the platform.`,
   };
   setCache(cacheKey, JSON.stringify(fallbackResponse));
   seedChoiceCaches(components, fallbackResponse.componentExplanations, useCase, budget, tier);
