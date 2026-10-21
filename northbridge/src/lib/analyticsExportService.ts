@@ -475,55 +475,7 @@ export async function exportAnalyticsToXLSX({
 
   autoFitColumns(wsGrw, 16, 45);
 
-  /* =========================================================================
-     SHEET 5: User Directory
-     ========================================================================= */
-  const wsUsers = workbook.addWorksheet('User Directory', {
-    views: [{ showGridLines: true }],
-  });
-
-  wsUsers.addRow(['REGISTERED COMMUNITY BUILDERS DIRECTORY']);
-  wsUsers.getCell('A1').font = SECTION_TITLE_FONT;
-  wsUsers.addRow([`Total Registered: ${userGrowthData?.kpis.totalUsers ?? userGrowthData?.recentUsers.length ?? 0} members recorded`]);
-  wsUsers.getCell('A2').font = SECTION_SUBTITLE_FONT;
-  wsUsers.addRow([]);
-
-  const userHeader = wsUsers.addRow([
-    'User Name',
-    'Email Address',
-    'Auth Provider',
-    'Registration Date',
-    'Builds Configured',
-    'Quotations Generated',
-    'Builder Segment Status',
-  ]);
-  userHeader.eachCell((cell) => {
-    cell.fill = HEADER_FILL;
-    cell.font = HEADER_FONT;
-    cell.alignment = { vertical: 'middle', horizontal: 'center' };
-  });
-
-  (userGrowthData?.recentUsers || []).forEach((u, idx) => {
-    const row = wsUsers.addRow([
-      u.name,
-      u.email,
-      u.authProvider.toUpperCase(),
-      new Date(u.createdAt).toLocaleDateString('en-PH'),
-      u.buildsCount,
-      u.receiptsCount,
-      formatUserStatus(u.status),
-    ]);
-
-    row.getCell(5).alignment = { horizontal: 'right' };
-    row.getCell(6).alignment = { horizontal: 'right' };
-    row.eachCell((cell) => {
-      cell.font = { name: FONT_FAMILY, size: 10 };
-      cell.border = THIN_BORDER;
-      if (idx % 2 === 1) cell.fill = ZEBRA_FILL;
-    });
-  });
-
-  autoFitColumns(wsUsers, 16, 40);
+  
 
   /* =========================================================================
      GENERATE BUFFER & DOWNLOAD FILE
@@ -553,17 +505,4 @@ export async function exportAnalyticsToXLSX({
 function duoLabel(duo: { cpuName: string; gpuName: string }): string {
   return `${duo.cpuName} + ${duo.gpuName}`;
 }
-
-function formatUserStatus(status: string): string {
-  switch (status) {
-    case 'power_builder':
-      return 'Power Builder (5+ Builds)';
-    case 'active_builder':
-      return 'Active Builder';
-    case 'in_store_shopper':
-      return 'In-Store Shopper (Quotations)';
-    case 'new_member':
-    default:
-      return 'New Member';
-  }
-}
+
