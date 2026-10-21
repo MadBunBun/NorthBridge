@@ -484,7 +484,7 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
         category: compCategory,
         partA: { ...partA, specs: enhancedSpecsA },
         partB: { ...partB, specs: enhancedSpecsB },
-        useCase: 'Gaming and Intensive Workloads',
+        useCase: 'Gaming, Video Editing, and Intensive Creative Workloads',
       });
       setCompAi(explanation);
     } catch (err) {

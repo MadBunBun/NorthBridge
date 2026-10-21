@@ -17,7 +17,7 @@ const memoryCache = new Map<string, string>();
 function getCached(key: string): string | null {
   if (memoryCache.has(key)) return memoryCache.get(key)!;
   try {
-    const fromSession = sessionStorage.getItem(`nb_ai_v2_${key}`);
+    const fromSession = sessionStorage.getItem(`nb_ai_v3_${key}`);
     if (fromSession) {
       memoryCache.set(key, fromSession);
       return fromSession;
@@ -31,7 +31,7 @@ function getCached(key: string): string | null {
 function setCache(key: string, value: string): void {
   memoryCache.set(key, value);
   try {
-    sessionStorage.setItem(`nb_ai_v2_${key}`, value);
+    sessionStorage.setItem(`nb_ai_v3_${key}`, value);
   } catch {
     // Ignore storage quota errors
   }
@@ -148,16 +148,19 @@ export interface SuggestedFixParams {
 }
 
 const SYSTEM_INSTRUCTION = `You are the NorthBridge hardware explanation specialist for Gilmore IT in the Philippines.
-Your mission is to deliver concise, punchy, real-world hardware evaluations for Filipino students, esports gamers, and PC builders.
+Your mission is to deliver concise, punchy, real-world hardware evaluations tailored precisely to the user's selected workload (Gaming, Video/Photo Editing, Office, Personal, or 3D Rendering).
 
 STRICT OPERATING RULES:
 1. Ground your response ONLY in the provided hardware specifications, prices, and metrics.
 2. DO NOT hallucinate or recommend components not mentioned in the input.
 3. BAN GENERIC FILLER: Never use vague phrases like "balanced performance within budget", "satisfies your needs", or "good choice".
-4. ALWAYS CITE CONCRETE BENCHMARKS: Name specific popular games (Valorant, CS2, Dota 2, Apex Legends, GTA V, Cyberpunk 2077, Genshin Impact) and real-world apps (Premiere Pro, Photoshop, AutoCAD, Discord streaming).
-5. ALWAYS CITE TARGET RESOLUTIONS & ESTIMATED FPS: State target resolution and expected framerates (e.g. "1080p Competitive 140+ FPS", "1080p High 60-80 FPS", "1440p Ultra 80+ FPS").
-6. BE PUNCHY & DIRECT: Keep every sentence dense with actionable capability information. Speak like an experienced, sharp Gilmore IT technician advising an esports builder.
-7. When structured JSON output is requested, respond strictly with valid JSON conforming to the requested schema.`;
+4. WORKLOAD-SPECIFIC BENCHMARKS:
+   - For EDITING / CONTENT CREATION: Always cite real creative apps (Premiere Pro, DaVinci Resolve, Photoshop, Lightroom, After Effects, CapCut), real-time 1080p/4K timeline scrubbing, hardware-accelerated NVENC/VCE export speeds, and RAM caching headroom for multi-layer projects.
+   - For GAMING: Always cite popular esports titles (Valorant, CS2, Dota 2, Apex Legends) and heavy AAA games (Cyberpunk 2077, GTA V, Black Myth: Wukong), stating target resolution and estimated FPS (e.g. "1080p Competitive 140+ FPS", "1440p High 60-80 FPS").
+   - For 3D RENDERING: Cite Blender Cycles viewport rendering, OptiX/CUDA compute, and VRAM capacity for complex geometry.
+   - For OFFICE / PERSONAL: Cite 30+ browser tabs, Zoom/Teams calls, fast spreadsheet calculations, and silent, low-power efficiency.
+5. BE PUNCHY & DIRECT: Keep every sentence dense with actionable capability information. Speak like an experienced, sharp Gilmore IT technician.
+6. When structured JSON output is requested, respond strictly with valid JSON conforming to the requested schema.`;
 
 // ---------------------------------------------------------------------------
 // Low-Level Direct API Callers
@@ -347,61 +350,94 @@ Respond ONLY with valid JSON matching this exact JSON schema:
     console.warn('[geminiService] Direct Full Build JSON fallback failed:', e);
   }
 
-  // 3. Dynamic Punchy Benchmark Fallback
+  // 3. Dynamic Punchy Benchmark Fallback with Workload Differentiation
   const gpuPart = components.GPU;
   const cpuPart = components.CPU;
   const gpuScore = gpuPart?.benchmarkScore ?? 30;
   const cpuScore = cpuPart?.benchmarkScore ?? 30;
 
-  let resolutionTarget = '1080p Esports';
-  let fpsEst = '120–160+ FPS in Valorant, CS2, and Dota 2';
-  let aaaEst = 'smooth 60+ FPS in GTA V and Genshin Impact';
+  const isEditing = useCase.toLowerCase().includes('edit') || useCase.toLowerCase().includes('content') || useCase.toLowerCase().includes('creator');
+  const is3D = useCase.toLowerCase().includes('render') || useCase.toLowerCase().includes('3d') || useCase.toLowerCase().includes('blender');
+  const isOffice = useCase.toLowerCase().includes('office') || useCase.toLowerCase().includes('personal') || useCase.toLowerCase().includes('work');
 
-  if (gpuScore >= 65) {
-    resolutionTarget = '1440p High / Ultra';
-    fpsEst = '240+ FPS in competitive esports (Valorant, Apex, CS2)';
-    aaaEst = '80–110+ FPS in demanding AAA titles like Cyberpunk 2077 and Black Myth: Wukong';
-  } else if (gpuScore >= 45) {
-    resolutionTarget = '1080p Ultra / 1440p Balanced';
-    fpsEst = '165+ FPS in competitive esports';
-    aaaEst = '65–85+ FPS in heavy modern titles like Cyberpunk 2077 and GTA V';
-  } else if (gpuScore >= 25) {
-    resolutionTarget = '1080p High';
-    fpsEst = '120–144+ FPS in Valorant, CS2, and Dota 2';
-    aaaEst = '55–70 FPS in medium-to-high AAA settings';
+  let targetHeadline = '';
+  let mainMetric = '';
+  let secondaryMetric = '';
+
+  if (isEditing) {
+    if (gpuScore >= 55 || cpuScore >= 55) {
+      targetHeadline = 'Smooth 4K & Multi-Cam Video Editing';
+      mainMetric = 'real-time 4K 60fps timeline scrubbing in Premiere Pro and DaVinci Resolve with zero dropped frames';
+      secondaryMetric = 'hardware-accelerated NVENC video rendering that exports 10-minute 4K videos in under 3 minutes, plus instant RAW photo batch exports in Lightroom';
+    } else {
+      targetHeadline = 'Fast 1080p & 1440p Content Creation';
+      mainMetric = 'fluid 1080p timeline playback in Premiere Pro, CapCut, and DaVinci Resolve';
+      secondaryMetric = 'snappy multi-layer editing in Photoshop and fast video clip exports';
+    }
+  } else if (is3D) {
+    targetHeadline = '3D Modeling & Viewport Rendering';
+    mainMetric = 'real-time OptiX/CUDA Cycles viewport rendering in Blender with responsive 3D viewport navigation';
+    secondaryMetric = 'stable multi-core CPU rendering for complex asset geometry';
+  } else if (isOffice) {
+    targetHeadline = 'Fast Everyday Multitasking & Productivity';
+    mainMetric = 'seamless handling of 30+ browser tabs, video conference calls with background blur, and heavy spreadsheets';
+    secondaryMetric = 'snappy OS responsiveness with minimal electrical power draw and cool, quiet operation';
+  } else {
+    // Default / Gaming
+    if (gpuScore >= 65) {
+      targetHeadline = '1440p High / Ultra Gaming';
+      mainMetric = '240+ FPS in competitive esports (Valorant, Apex Legends, CS2)';
+      secondaryMetric = '80–110+ FPS in demanding AAA titles like Cyberpunk 2077 and Black Myth: Wukong';
+    } else if (gpuScore >= 45) {
+      targetHeadline = '1080p Ultra / 1440p Balanced Gaming';
+      mainMetric = '165+ FPS in competitive esports (Valorant, CS2, Dota 2)';
+      secondaryMetric = '65–85+ FPS in heavy modern titles like Cyberpunk 2077 and GTA V';
+    } else {
+      targetHeadline = '1080p High Esports Gaming';
+      mainMetric = '120–144+ FPS in Valorant, CS2, and Dota 2';
+      secondaryMetric = '55–70 FPS in medium-to-high settings across modern titles';
+    }
   }
-
-  const streamingEst = cpuScore >= 50
-    ? 'effortless 1080p 60 FPS Discord/Twitch streaming and instant multitasking'
-    : 'smooth Discord voice and background web browsing without micro-stutters';
 
   const fallbackExplanations: Record<string, string> = {};
   for (const [cat, part] of Object.entries(components)) {
     if (!part) continue;
     switch (cat) {
       case 'CPU':
-        fallbackExplanations[cat] = `${part.name} delivers steady multi-threaded throughput, handling high-framerate gaming while streaming to Discord and keeping 30+ browser tabs open without micro-stutters.`;
+        fallbackExplanations[cat] = isEditing
+          ? `${part.name} delivers fast multi-threaded compute, cutting video export times in Premiere Pro and accelerating timeline effects rendering.`
+          : is3D
+          ? `${part.name} provides high multi-core performance for fast CPU scene compilation and particle physics calculations.`
+          : `${part.name} delivers steady multi-threaded throughput, handling high-framerate gaming while streaming to Discord and keeping 30+ browser tabs open without micro-stutters.`;
         break;
       case 'GPU':
-        fallbackExplanations[cat] = `${part.name} targets ${resolutionTarget} gaming with ${fpsEst}, providing dedicated hardware video encoding for fast timeline rendering in Premiere Pro.`;
+        fallbackExplanations[cat] = isEditing
+          ? `${part.name} provides dedicated VRAM and hardware video encoding, enabling real-time timeline effects scrubbing and ultra-fast video exports in DaVinci Resolve and Premiere Pro.`
+          : is3D
+          ? `${part.name} accelerates Blender OptiX/CUDA viewport ray tracing, rendering complex 3D scenes without viewport lag.`
+          : `${part.name} targets ${targetHeadline} with ${mainMetric}, providing dedicated hardware video encoding for fast timeline rendering.`;
         break;
       case 'Motherboard':
-        fallbackExplanations[cat] = `${part.name} provides clean VRM power delivery and PCIe expansion slots, ensuring sustained CPU clock speeds under prolonged gaming sessions.`;
+        fallbackExplanations[cat] = `${part.name} provides clean VRM power delivery and PCIe expansion slots, ensuring sustained CPU clock speeds under prolonged ${useCase.toLowerCase()} sessions.`;
         break;
       case 'RAM':
-        fallbackExplanations[cat] = `${part.name} supplies high-bandwidth memory headroom, preventing system paging in asset-heavy open-world games and multi-app productivity.`;
+        fallbackExplanations[cat] = isEditing
+          ? `${part.name} provides ample memory capacity for After Effects RAM previews, multi-track 4K video timelines, and multi-layer Photoshop projects without disk cache lag.`
+          : `${part.name} supplies high-bandwidth memory headroom, preventing system paging in asset-heavy open-world games and multi-app productivity.`;
         break;
       case 'Storage':
-        fallbackExplanations[cat] = `${part.name} leverages high-speed NVMe PCIe bandwidth for sub-5-second Windows boot times and instant game map loading screens.`;
+        fallbackExplanations[cat] = isEditing
+          ? `${part.name} leverages ultra-fast NVMe read speeds, eliminating playback stutter when scrubbing high-bitrate 4K B-roll and large video project files.`
+          : `${part.name} leverages high-speed NVMe PCIe bandwidth for sub-5-second Windows boot times and instant game map loading screens.`;
         break;
       case 'PSU':
-        fallbackExplanations[cat] = `${part.name} delivers stable continuous wattage with a 20% transient headroom buffer, preventing sudden system shutdowns during peak GPU power spikes.`;
+        fallbackExplanations[cat] = `${part.name} delivers stable continuous wattage with a 20% transient headroom buffer, preventing sudden system shutdowns during peak ${isEditing ? 'render' : 'gaming'} power spikes.`;
         break;
       case 'Case':
         fallbackExplanations[cat] = `${part.name} promotes optimal airflow intake to exhaust GPU and CPU heat effectively in Philippine room temperatures.`;
         break;
       case 'Cooler':
-        fallbackExplanations[cat] = `${part.name} tames processor thermal spikes, keeping CPU temperatures well below thermal throttling limits during sustained workloads.`;
+        fallbackExplanations[cat] = `${part.name} tames processor thermal spikes, keeping CPU temperatures well below thermal throttling limits during sustained ${useCase.toLowerCase()} rendering.`;
         break;
       default:
         fallbackExplanations[cat] = `${part.name} balances capability and price efficiency within your ${formatPeso(budget)} budget.`;
@@ -409,9 +445,9 @@ Respond ONLY with valid JSON matching this exact JSON schema:
   }
 
   const fallbackResponse: BuilderExplanationResponse = {
-    overallSummary: `Configured for ${resolutionTarget} gaming, this setup pushes ${fpsEst} alongside ${aaaEst}, with ${streamingEst}. Core processing and graphics are tightly paired to avoid frame drops during intense gameplay.`,
+    overallSummary: `Configured for ${targetHeadline}, this setup powers ${mainMetric} alongside ${secondaryMetric}. Hardware resources are carefully balanced to eliminate bottlenecks in your creative and gaming workflows.`,
     componentExplanations: fallbackExplanations,
-    synergyNotes: `CPU and GPU compute capabilities are well-synchronized, preventing hardware bottlenecks across esports and AAA titles.`,
+    synergyNotes: `CPU and GPU compute capabilities are well-synchronized, preventing hardware bottlenecks across ${useCase.toLowerCase()} tasks.`,
     upgradePathAdvice: `Expansion headroom allows simple future drop-in upgrades (extra RAM kit or secondary NVMe SSD) without rebuilding the platform.`,
   };
   setCache(cacheKey, JSON.stringify(fallbackResponse));
