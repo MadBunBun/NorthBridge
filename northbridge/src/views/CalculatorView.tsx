@@ -9,6 +9,8 @@ import {
   type PerformanceExplanationResponse,
   type WattageExplanationResponse,
 } from '../lib/geminiService';
+import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
+import type { PageId } from '../models/NavigationModel';
 
 interface PartOption {
   id: string;
@@ -93,7 +95,12 @@ const SearchSelect: React.FC<SearchSelectProps> = ({ field, options, value, isOp
   );
 };
 
-export const CalculatorView: React.FC = () => {
+interface CalculatorViewProps {
+  authVM?: ReturnType<typeof useAuthViewModel>;
+  navigateTo?: (page: PageId) => void;
+}
+
+export const CalculatorView: React.FC<CalculatorViewProps> = ({ authVM, navigateTo }) => {
   const [activeTab, setActiveTab] = useState<CalculatorTab>('performance');
   const [catalog, setCatalog] = useState<Record<FieldKey, PartOption[]>>({ cpu: [], gpu: [] });
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -107,9 +114,11 @@ export const CalculatorView: React.FC = () => {
   // AI Explanation States
   const [perfAi, setPerfAi] = useState<PerformanceExplanationResponse | null>(null);
   const [perfAiLoading, setPerfAiLoading] = useState(false);
+  const [showPerfAiAuth, setShowPerfAiAuth] = useState(false);
 
   const [wattageAi, setWattageAi] = useState<WattageExplanationResponse | null>(null);
   const [wattageAiLoading, setWattageAiLoading] = useState(false);
+  const [showWattageAiAuth, setShowWattageAiAuth] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -208,9 +217,15 @@ export const CalculatorView: React.FC = () => {
     setOpenField(null);
     setResult(null);
     setPerfAi(null);
+    setShowPerfAiAuth(false);
   };
 
   const handleExplainPerformance = async () => {
+    if (!authVM?.isLoggedIn) {
+      setShowPerfAiAuth(true);
+      return;
+    }
+    setShowPerfAiAuth(false);
     if (!result || !selected.cpu || !selected.gpu || !currentTier) return;
     setPerfAiLoading(true);
     try {
@@ -245,9 +260,15 @@ export const CalculatorView: React.FC = () => {
     const digitsOnly = value.replace(/\D/g, '').slice(0, 3);
     setWattageInput((previous) => ({ ...previous, [field]: digitsOnly }));
     setWattageAi(null);
+    setShowWattageAiAuth(false);
   };
 
   const handleExplainWattage = async () => {
+    if (!authVM?.isLoggedIn) {
+      setShowWattageAiAuth(true);
+      return;
+    }
+    setShowWattageAiAuth(false);
     if (!hasCalculatedWattage || totalWattage <= 0) return;
     setWattageAiLoading(true);
     try {
@@ -410,6 +431,25 @@ export const CalculatorView: React.FC = () => {
                     </button>
                   </div>
 
+                  {showPerfAiAuth && !authVM?.isLoggedIn && (
+                    <div className="calc-auth-gate-banner">
+                      <div className="calc-auth-gate-text">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8ca0ff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                        </svg>
+                        <span>Please log in or create an account to access Gemini AI performance and bottleneck insights.</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="calc-auth-gate-link"
+                        onClick={() => navigateTo?.('login')}
+                      >
+                        Log in / Sign up
+                      </button>
+                    </div>
+                  )}
+
                   {perfAiLoading && (
                     <div className="ai-explanation">
                       <span className="ai-loading">Analyzing pairing balance, geometric mean throughput, and bottleneck limits…</span>
@@ -558,6 +598,25 @@ export const CalculatorView: React.FC = () => {
                       {wattageAiLoading ? 'Analyzing…' : wattageAi ? 'Regenerate Analysis' : 'Analyze with Gemini'}
                     </button>
                   </div>
+
+                  {showWattageAiAuth && !authVM?.isLoggedIn && (
+                    <div className="calc-auth-gate-banner">
+                      <div className="calc-auth-gate-text">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8ca0ff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                        </svg>
+                        <span>Please log in or create an account to access Gemini AI power supply analysis and efficiency recommendations.</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="calc-auth-gate-link"
+                        onClick={() => navigateTo?.('login')}
+                      >
+                        Log in / Sign up
+                      </button>
+                    </div>
+                  )}
 
                   {wattageAiLoading && (
                     <div className="ai-explanation">
@@ -1022,6 +1081,47 @@ export const CalculatorView: React.FC = () => {
           white-space: nowrap;
         }
 
+        .calc-auth-gate-banner {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 12px;
+          margin-top: 14px;
+          padding: 12px 16px;
+          background: rgba(140, 160, 255, 0.08);
+          border: 1px solid rgba(140, 160, 255, 0.3);
+          border-radius: 10px;
+          font-size: 13px;
+          color: rgba(255, 255, 255, 0.9);
+          animation: fadeIn 0.2s ease;
+        }
+
+        .calc-auth-gate-text {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex: 1;
+          min-width: 240px;
+        }
+
+        .calc-auth-gate-link {
+          background: linear-gradient(135deg, #4f46e5, #7c3aed);
+          border: none;
+          color: #ffffff;
+          padding: 8px 16px;
+          border-radius: 6px;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: filter 0.15s ease;
+        }
+
+        .calc-auth-gate-link:hover {
+          filter: brightness(1.15);
+        }
+
         .tier-badge {
           display: inline-block;
           font-size: var(--fs-sm);
@@ -1273,6 +1373,17 @@ export const CalculatorView: React.FC = () => {
     width: 100%;
     font-size: 15px;
     padding: 12px;
+  }
+
+  .calc-auth-gate-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .calc-auth-gate-link {
+    width: 100%;
+    text-align: center;
   }
 
   /* --- Wattage result --- */

@@ -3,6 +3,7 @@ import bgImage from '../assets/main bg.png';
 import { fetchCatalog } from '../shared/catalog';
 import type { Category, Product } from '../models/ProductModel';
 import type { PageId } from '../models/NavigationModel';
+import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import {
   explainComparison,
   type ComparisonExplanationResponse,
@@ -16,6 +17,7 @@ interface ComparisonViewProps {
   navigateTo?: (page: PageId) => void;
   initialCategory?: string;
   initialProduct?: Product | null;
+  authVM?: ReturnType<typeof useAuthViewModel>;
 }
 
 interface ProductSearchSelectProps {
@@ -343,6 +345,7 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
   navigateTo,
   initialCategory,
   initialProduct,
+  authVM,
 }) => {
   const [compCategory, setCompCategory] = useState<Category>('CPU');
   const [catalog, setCatalog] = useState<Product[]>([]);
@@ -356,6 +359,7 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
 
   const [compAi, setCompAi] = useState<ComparisonExplanationResponse | null>(null);
   const [compAiLoading, setCompAiLoading] = useState(false);
+  const [showCompAiAuth, setShowCompAiAuth] = useState(false);
 
   // Initialize catalog and category
   useEffect(() => {
@@ -471,12 +475,18 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
     setOpenSelectA(false);
     setOpenSelectB(false);
     setCompAi(null);
+    setShowCompAiAuth(false);
   };
 
   const enhancedSpecsA = partA ? extractEnhancedSpecs(partA) : {};
   const enhancedSpecsB = partB ? extractEnhancedSpecs(partB) : {};
 
   const handleGenerateAiComparison = async () => {
+    if (!authVM?.isLoggedIn) {
+      setShowCompAiAuth(true);
+      return;
+    }
+    setShowCompAiAuth(false);
     if (!partA || !partB) return;
     setCompAiLoading(true);
     try {
@@ -788,6 +798,25 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
                   {compAiLoading ? 'Analyzing…' : compAi ? 'Regenerate Analysis' : 'Analyze Comparison with Gemini'}
                 </button>
               </div>
+
+              {showCompAiAuth && !authVM?.isLoggedIn && (
+                <div className="comp-auth-gate-banner">
+                  <div className="comp-auth-gate-text">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8ca0ff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                    </svg>
+                    <span>Please log in or create an account to access Gemini AI side-by-side component analysis and buyer recommendations.</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="comp-auth-gate-link"
+                    onClick={() => navigateTo?.('login')}
+                  >
+                    Log in / Sign up
+                  </button>
+                </div>
+              )}
 
               {compAiLoading && (
                 <div className="comp-ai-explanation">
@@ -1393,6 +1422,46 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
           white-space: nowrap;
         }
 
+        .comp-auth-gate-banner {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 12px;
+          margin-top: 14px;
+          padding: 12px 16px;
+          background: rgba(140, 160, 255, 0.08);
+          border: 1px solid rgba(140, 160, 255, 0.3);
+          border-radius: 10px;
+          font-size: 13px;
+          color: rgba(255, 255, 255, 0.9);
+        }
+
+        .comp-auth-gate-text {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex: 1;
+          min-width: 240px;
+        }
+
+        .comp-auth-gate-link {
+          background: linear-gradient(135deg, #4f46e5, #7c3aed);
+          border: none;
+          color: #ffffff;
+          padding: 8px 16px;
+          border-radius: 6px;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: filter 0.15s ease;
+        }
+
+        .comp-auth-gate-link:hover {
+          filter: brightness(1.15);
+        }
+
         .comp-ai-explanation {
           font-size: 14px;
           color: rgba(255, 255, 255, 0.85);
@@ -1719,6 +1788,17 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
     font-size: 15px;
     padding: 12px;
     white-space: normal;
+  }
+
+  .comp-auth-gate-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .comp-auth-gate-link {
+    width: 100%;
+    text-align: center;
   }
 
   /* these two sit inside inline styles in the JSX, so !important is needed */
