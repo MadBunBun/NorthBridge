@@ -718,7 +718,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                   key={uc.id}
                   type="button"
                   className={`usecase-btn ${useCase.toLowerCase() === uc.name.toLowerCase() ? 'active' : ''}`}
-                  onClick={() => setUseCase(uc.name)}
+                  onClick={() => { setUseCase(uc.name); setFullBuildAi(null); }}
                   title={uc.description}
                 >
                   {uc.name}
@@ -851,7 +851,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                 <div className="ai-explanation ai-explanation-full">
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
                     <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8', background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.25)', padding: '3px 9px', borderRadius: '4px' }}>
-                      Performance &amp; Gaming Verdict
+                      {useCase} Performance &amp; Capability Verdict
                     </span>
                   </div>
                   <p style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 500, lineHeight: 1.65, color: '#f8fafc' }}>
