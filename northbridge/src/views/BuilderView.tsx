@@ -138,6 +138,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
   const [altExplaining, setAltExplaining] = useState<Record<string, boolean>>({});
   const [fullBuildAi, setFullBuildAi] = useState<BuilderExplanationResponse | null>(null);
   const [fullBuildAiLoading, setFullBuildAiLoading] = useState(false);
+  const [showBuildAiAuth, setShowBuildAiAuth] = useState(false);
   const [catalog, setCatalog] = useState<Product[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [portsByPart, setPortsByPart] = useState<PortsByPart | null>(null);
@@ -381,6 +382,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     setAltExplanations({});
     setOpenSuggestFor(null);
     setFullBuildAi(null);
+    setShowBuildAiAuth(false);
     builderVM.clearBuild();
   };
 
@@ -516,6 +518,10 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     const isOpening = !openExplain[cat];
     setOpenExplain((p) => ({ ...p, [cat]: isOpening }));
 
+    if (!authVM?.isLoggedIn) {
+      return;
+    }
+
     const chosen = slots[cat].chosen;
     if (isOpening && chosen) {
       const existing = explanations[cat] || fullBuildAi?.componentExplanations?.[cat];
@@ -554,6 +560,10 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     const isOpening = !openAltExplain[key];
     setOpenAltExplain((p) => ({ ...p, [key]: isOpening }));
 
+    if (!authVM?.isLoggedIn) {
+      return;
+    }
+
     const chosen = slots[cat].chosen;
     if (isOpening && chosen && !altExplanations[key]) {
       setAltExplaining((p) => ({ ...p, [key]: true }));
@@ -574,6 +584,11 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
   };
 
   const handleExplainFullBuild = async () => {
+    if (!authVM?.isLoggedIn) {
+      setShowBuildAiAuth(true);
+      return;
+    }
+    setShowBuildAiAuth(false);
     const activeComponents: Record<string, Product | null> = {};
     for (const cat of CATEGORIES) {
       if (slots[cat].chosen) {
@@ -841,6 +856,25 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                 </button>
               </div>
 
+              {showBuildAiAuth && !authVM?.isLoggedIn && (
+                <div className="auth-gate-banner" style={{ marginTop: '14px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8ca0ff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                    </svg>
+                    <span>Please log in or create an account to access Gemini AI build reviews, platform synergy, and upgrade paths.</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="auth-gate-link"
+                    onClick={() => navigateTo?.('login')}
+                  >
+                    Log in / Sign up
+                  </button>
+                </div>
+              )}
+
               {fullBuildAiLoading && (
                 <div className="ai-explanation">
                   <span className="ai-loading">Analyzing complete build synergy, platform balance, and upgrade paths…</span>
@@ -981,7 +1015,21 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
 
                     {openExplain[explainKey] && (
                       <div className="ai-explanation">
-                        {explaining[explainKey] ? (
+                        {!authVM?.isLoggedIn ? (
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                            <span style={{ fontSize: '13px', color: 'rgba(255, 255, 255, 0.85)' }}>
+                              Please log in to access Gemini AI hardware explanations.
+                            </span>
+                            <button
+                              type="button"
+                              className="auth-gate-link"
+                              style={{ padding: '5px 12px', fontSize: '12px' }}
+                              onClick={() => navigateTo?.('login')}
+                            >
+                              Log in / Sign up
+                            </button>
+                          </div>
+                        ) : explaining[explainKey] ? (
                           <span className="ai-loading">Generating hardware explanation…</span>
                         ) : (
                           explanations[explainKey] || fullBuildAi?.componentExplanations?.[cat] || 'No explanation available.'
@@ -1028,8 +1076,20 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                                   <span className="alt-price">{formatPeso(alt.price)}</span>
 
                                   {openAltExplain[altExplainKey] && (
-                                    <p className="alt-desc">
-                                      {altExplaining[altExplainKey] ? (
+                                    <div className="alt-desc">
+                                      {!authVM?.isLoggedIn ? (
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                                          <span>Please log in to access Gemini AI tradeoff analysis.</span>
+                                          <button
+                                            type="button"
+                                            className="auth-gate-link"
+                                            style={{ padding: '4px 10px', fontSize: '11px' }}
+                                            onClick={() => navigateTo?.('login')}
+                                          >
+                                            Log in
+                                          </button>
+                                        </div>
+                                      ) : altExplaining[altExplainKey] ? (
                                         <span className="ai-loading">Analyzing trade-off…</span>
                                       ) : (
                                         altExplanations[altExplainKey] || (
@@ -1038,7 +1098,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                                           </>
                                         )
                                       )}
-                                    </p>
+                                    </div>
                                   )}
 
                                   <button className="update-btn" onClick={() => handleUseAlternative(cat, i)}>Update</button>

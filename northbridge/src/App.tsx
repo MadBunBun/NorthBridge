@@ -140,12 +140,13 @@ function App() {
           />
         );
       case 'calculator':
-        return <CalculatorView />;
+        return <CalculatorView authVM={authVM} navigateTo={navigationVM.navigateTo} />;
       case 'comparison':
         return (
           <ComparisonView
             onSelectProduct={builderVM.selectPart}
             navigateTo={navigationVM.navigateTo}
+            authVM={authVM}
           />
         );
       case 'builds':
