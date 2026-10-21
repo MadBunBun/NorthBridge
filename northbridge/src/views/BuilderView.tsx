@@ -849,12 +849,29 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
 
               {!fullBuildAiLoading && fullBuildAi && (
                 <div className="ai-explanation ai-explanation-full">
-                  <p style={{ margin: '0 0 8px' }}>{fullBuildAi.overallSummary}</p>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8', background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.25)', padding: '3px 9px', borderRadius: '4px' }}>
+                      Performance &amp; Gaming Verdict
+                    </span>
+                  </div>
+                  <p style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 500, lineHeight: 1.65, color: '#f8fafc' }}>
+                    {fullBuildAi.overallSummary}
+                  </p>
                   {(fullBuildAi.synergyNotes || fullBuildAi.upgradePathAdvice) && (
-                    <p style={{ margin: 0 }}>
-                      {fullBuildAi.synergyNotes ? `${fullBuildAi.synergyNotes} ` : ''}
-                      {fullBuildAi.upgradePathAdvice || ''}
-                    </p>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '10px', borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                      {fullBuildAi.synergyNotes && (
+                        <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.5, color: 'rgba(255, 255, 255, 0.85)' }}>
+                          <strong style={{ color: '#818cf8', fontWeight: 700 }}>Hardware Synergy: </strong>
+                          {fullBuildAi.synergyNotes}
+                        </p>
+                      )}
+                      {fullBuildAi.upgradePathAdvice && (
+                        <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.5, color: 'rgba(255, 255, 255, 0.85)' }}>
+                          <strong style={{ color: '#34d399', fontWeight: 700 }}>Upgrade Path: </strong>
+                          {fullBuildAi.upgradePathAdvice}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
               )}

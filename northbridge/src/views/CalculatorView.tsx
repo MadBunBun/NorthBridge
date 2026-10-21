@@ -418,12 +418,24 @@ export const CalculatorView: React.FC = () => {
 
                   {!perfAiLoading && perfAi && (
                     <div className="ai-explanation ai-explanation-full">
-                      <p style={{ margin: '0 0 8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8', background: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.25)', padding: '3px 9px', borderRadius: '4px' }}>
+                          Gaming &amp; Throughput Benchmark
+                        </span>
+                      </div>
+                      <p style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 500, lineHeight: 1.65, color: '#f8fafc' }}>
                         {perfAi.performanceSummary} {perfAi.tierAssessment}
                       </p>
-                      <p style={{ margin: 0 }}>
-                        {perfAi.bottleneckAnalysis} {perfAi.recommendation}
-                      </p>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '10px', borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                        <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.5, color: 'rgba(255, 255, 255, 0.85)' }}>
+                          <strong style={{ color: '#f59e0b', fontWeight: 700 }}>Bottleneck Analysis: </strong>
+                          {perfAi.bottleneckAnalysis}
+                        </p>
+                        <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.5, color: 'rgba(255, 255, 255, 0.85)' }}>
+                          <strong style={{ color: '#34d399', fontWeight: 700 }}>Recommendation: </strong>
+                          {perfAi.recommendation}
+                        </p>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -555,12 +567,24 @@ export const CalculatorView: React.FC = () => {
 
                   {!wattageAiLoading && wattageAi && (
                     <div className="ai-explanation ai-explanation-full">
-                      <p style={{ margin: '0 0 8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#34d399', background: 'rgba(52, 211, 153, 0.12)', border: '1px solid rgba(52, 211, 153, 0.25)', padding: '3px 9px', borderRadius: '4px' }}>
+                          Electrical &amp; Headroom Verdict
+                        </span>
+                      </div>
+                      <p style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 500, lineHeight: 1.65, color: '#f8fafc' }}>
                         {wattageAi.wattageSummary} {wattageAi.headroomExplanation}
                       </p>
-                      <p style={{ margin: 0 }}>
-                        {wattageAi.psuRecommendation} {wattageAi.efficiencyAdvice}
-                      </p>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '10px', borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                        <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.5, color: 'rgba(255, 255, 255, 0.85)' }}>
+                          <strong style={{ color: '#38bdf8', fontWeight: 700 }}>PSU Sizing: </strong>
+                          {wattageAi.psuRecommendation}
+                        </p>
+                        <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.5, color: 'rgba(255, 255, 255, 0.85)' }}>
+                          <strong style={{ color: '#a78bfa', fontWeight: 700 }}>Efficiency &amp; Bills: </strong>
+                          {wattageAi.efficiencyAdvice}
+                        </p>
+                      </div>
                     </div>
                   )}
                 </div>
