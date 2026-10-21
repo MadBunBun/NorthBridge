@@ -5,6 +5,7 @@ import { PART_CATEGORIES, type Category } from '../../models/ProductModel';
 import { useAdminAnalyticsViewModel, type AnalyticsTimeframe } from '../../viewmodels/useAdminAnalyticsViewModel';
 import { AdminLayout } from './AdminShared';
 import { formatPeso } from '../../lib/formatters';
+import { exportAnalyticsToXLSX } from '../../lib/analyticsExportService';
 
 interface AdminAnalyticsProps {
   navigateTo: (page: PageId) => void;
@@ -152,9 +153,39 @@ const ShieldCheckIcon: React.FC<{ size?: number; className?: string }> = ({ size
    Main AdminAnalytics Component
 --------------------------------------------------------------------------- */
 
+const FileSpreadsheetIcon: React.FC<{ size?: number; className?: string }> = ({ size = 14, className = '' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+    <polyline points="14 2 14 8 20 8" />
+    <path d="M8 13h2" />
+    <path d="M14 13h2" />
+    <path d="M8 17h2" />
+    <path d="M14 17h2" />
+  </svg>
+);
+
 export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ navigateTo, authVM }) => {
   const vm = useAdminAnalyticsViewModel();
   const [hoveredPoint, setHoveredPoint] = React.useState<number | null>(null);
+  const [isExporting, setIsExporting] = React.useState(false);
+
+  const handleExportXLSX = async () => {
+    if (isExporting || vm.loading) return;
+    setIsExporting(true);
+    try {
+      await exportAnalyticsToXLSX({
+        timeframe: vm.timeframe,
+        synergyData: vm.synergyData,
+        searchData: vm.searchData,
+        userGrowthData: vm.userGrowthData,
+      });
+    } catch (err: unknown) {
+      console.error('[AdminAnalytics] Export failed:', err);
+      alert('Failed to generate Excel report. Please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const synergy = vm.synergyData;
   const search = vm.searchData;
@@ -336,6 +367,17 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({ navigateTo, auth
             >
               <RefreshIcon size={14} className={vm.loading ? 'spin' : ''} />
               <span>Refresh</span>
+            </button>
+
+            <button
+              type="button"
+              className={`btn-export-xlsx ${isExporting ? 'loading' : ''}`}
+              onClick={handleExportXLSX}
+              disabled={isExporting || vm.loading}
+              title="Export complete report & charts to Excel (.xlsx)"
+            >
+              <FileSpreadsheetIcon size={14} className={isExporting ? 'spin' : ''} />
+              <span>{isExporting ? 'Exporting...' : 'Export XLSX'}</span>
             </button>
           </div>
         </div>
@@ -1429,6 +1471,34 @@ const adminAnalyticsStyles = `
     cursor: pointer;
     font-family: inherit;
     transition: all 0.15s ease;
+  }
+
+  .btn-export-xlsx {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    color: #34d399;
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.18s ease;
+  }
+
+  .btn-export-xlsx:hover:not(:disabled) {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: rgba(16, 185, 129, 0.55);
+    color: #6ee7b7;
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.25);
+  }
+
+  .btn-export-xlsx:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .btn-refresh-data:hover:not(:disabled) {
