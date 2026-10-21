@@ -2,7 +2,7 @@
 // CONSTRAINT-BASED SEARCH (CBS) 
 // ============================================================================
 //
-// FORMAL  SPECIFICATION:
+// FORMAL CBS SPECIFICATION:
 //  1. Variables (X): The 8 PC component categories:
 //     {CPU, GPU, Motherboard, RAM, PSU, Storage, Case, Cooler}
 //  2. Domains (D): The catalog of candidate products for each category.
@@ -29,7 +29,7 @@ import { supabase } from '../lib/supabaseClient';
 import { PORT_KIND_DEFS, buildPortsByPart, checkConstraint, type ConstraintDef, type PortsByPart, type PortRow } from './compatibility';
 
 // ----------------------------------------------------------------------------
-// CSP DEFINITIONS: DOMAINS D_i
+// CBS DEFINITIONS: DOMAINS D_i
 // Maps each variable (Category) to its domain (list of candidate Products).
 // ----------------------------------------------------------------------------
 export type Domains = Partial<Record<Category, Product[]>>;
@@ -45,7 +45,7 @@ function defsForCategories(catA: Category, catB: Category): ConstraintDef[] {
 }
 
 /**
- * CSP BINARY CONSTRAINT PREDICATE: C(partA, partB)
+ * CBS BINARY CONSTRAINT PREDICATE: C(partA, partB)
  * Evaluates whether two parts satisfy all binary hardware constraints connecting them.
  * Categories with no defined constraints are consistent by default.
  */
@@ -122,7 +122,7 @@ export function pruneDomains(
 }
 
 // ----------------------------------------------------------------------------
-// CSP DEFINITIONS: ASSIGNMENTS & SEARCH PARAMETERS
+// CBS DEFINITIONS: ASSIGNMENTS & SEARCH PARAMETERS
 // An Assignment maps variables (Categories) to assigned values (Products).
 // ----------------------------------------------------------------------------
 export type Assignment = Partial<Record<Category, Product>>;
@@ -173,7 +173,7 @@ export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, opti
   }
 
   // --------------------------------------------------------------------------
-  // CSP HEURISTIC: DOMAIN VALUE ORDERING
+  // CBS HEURISTIC: DOMAIN VALUE ORDERING
   // - Compute drivers (CPU, GPU): sort by benchmark score descending to greedily
   //   evaluate high-performance candidates first.
   // - Supporting parts: sort by price ascending (cheapest first) to maximize
@@ -198,7 +198,7 @@ export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, opti
   }
 
   // --------------------------------------------------------------------------
-  // CSP HEURISTIC: MRV (MINIMUM REMAINING VALUES) VARIABLE ORDERING
+  // CBS HEURISTIC: MRV (MINIMUM REMAINING VALUES) VARIABLE ORDERING
   // Order search variables dynamically by domain size ascending:
   //   |Domain(var_0)| <= |Domain(var_1)| <= ... <= |Domain(var_n)|
   //
@@ -238,7 +238,7 @@ export function backtrackSearch(domains: Domains, portsByPart: PortsByPart, opti
     Object.values(assignment).reduce((sum: number, p) => sum + (p ? p.price : 0), 0);
 
   // --------------------------------------------------------------------------
-  // CSP LOCAL CONSISTENCY CHECK
+  // CBS LOCAL CONSISTENCY CHECK
   // Verifies that assigning 'candidate' to the current variable does not violate
   // any binary hardware constraint with parts already assigned.
   // --------------------------------------------------------------------------
@@ -325,7 +325,7 @@ export interface HybridBuildOptions {
 }
 
 // ----------------------------------------------------------------------------
-// HYBRID ANCHOR MODE: CSP RESOLUTION WITH FIXED VARIABLES
+// HYBRID ANCHOR MODE: CBS RESOLUTION WITH FIXED VARIABLES
 //
 // When a user pre-selects/anchors one or more parts (e.g., fixed CPU or GPU):
 //  1. Anchors are treated as singleton domains (|D| = 1).
