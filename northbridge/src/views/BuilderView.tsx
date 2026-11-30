@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import type { useBuilderViewModel } from '../viewmodels/useBuilderViewModel';
 import type { Product, Category } from '../models/ProductModel';
 import { PART_CATEGORIES } from '../models/ProductModel';
 import { fetchCatalog } from '../shared/catalog';
-import { backtrackSearch, fetchPortsForDomains, pairCompatible, pruneDomains, solveHybridBuild, type Assignment, type Domains } from '../shared/constraintSolver';
+import { backtrackSearch, fetchPortsForDomains, pairCompatible, pruneDomains, solveHybridBuild, getCompatibleAlternatives, type Assignment, type Domains } from '../shared/constraintSolver';
 import { hasIntegratedGraphics, type PortsByPart } from '../shared/compatibility';
 import { estimatePerformanceScore } from '../shared/performanceScore';
 import { explainComponentChoice, explainAlternativeTradeoff, explainFullBuild, type BuilderExplanationResponse } from '../lib/geminiService';
@@ -169,6 +169,18 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     };
   }, []);
 
+  const selectedUseCase = filterConfig.useCases.find(
+    (u) => u.name.toLowerCase() === useCase.toLowerCase()
+  ) || filterConfig.useCases[0];
+
+  const isOfficeOrGpuLess = Boolean(
+    selectedUseCase && (
+      selectedUseCase.id === 'uc-office' ||
+      selectedUseCase.name.toLowerCase() === 'office' ||
+      selectedUseCase.gpuWeight === 0
+    )
+  );
+
   const productsOf = (cat: Category) => catalog.filter((p) => p.category === cat);
 
   // Everything currently chosen in another category, for live forward-
@@ -180,12 +192,60 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
       .filter((p): p is Product => p !== null);
 
   const availableProductsOf = (cat: Category): Product[] => {
-    const base = productsOf(cat);
+    let base = productsOf(cat);
+    if (cat === 'CPU' && (!slots.GPU.chosen || isOfficeOrGpuLess)) {
+      const igpuPool = base.filter(hasIntegratedGraphics);
+      if (igpuPool.length > 0) base = igpuPool;
+    }
     if (!portsByPart) return base;
     const others = chosenOthers(cat);
     if (others.length === 0) return base;
     return base.filter((candidate) => others.every((other) => pairCompatible(portsByPart, candidate, other)));
   };
+
+  // CBS Alternative Recommendations:
+  // Dynamically computes 100% compatible alternatives across all slots whenever
+  // components are selected, swapped, or adjusted.
+  const computedAlternatives = useMemo<Record<Category, Product[]>>(() => {
+    const currentBuild = Object.fromEntries(
+      CATEGORIES.map((c) => [c, slots[c].chosen])
+    ) as Record<Category, Product | null>;
+
+    const res: Partial<Record<Category, Product[]>> = {};
+    for (const cat of CATEGORIES) {
+      const chosen = slots[cat].chosen;
+      if (!chosen) {
+        res[cat] = [];
+      } else {
+        res[cat] = getCompatibleAlternatives(
+          cat,
+          chosen,
+          currentBuild,
+          catalog,
+          portsByPart,
+          {
+            brandFilter,
+            isOfficeOrGpuLess,
+            limit: 3,
+            matchesBrand: matchesBrandOrName,
+          }
+        );
+      }
+    }
+    return res as Record<Category, Product[]>;
+  }, [slots, catalog, portsByPart, brandFilter, isOfficeOrGpuLess]);
+
+  const slotsWithAlternatives = useMemo<Record<Category, SlotState>>(() => {
+    return Object.fromEntries(
+      CATEGORIES.map((cat) => [
+        cat,
+        {
+          ...slots[cat],
+          alternatives: computedAlternatives[cat] ?? [],
+        },
+      ])
+    ) as Record<Category, SlotState>;
+  }, [slots, computedAlternatives]);
 
   // Single place that pushes a local pick into useBuilderViewModel's
   // selectedParts, so the consolidated compatibility checker there always
@@ -199,15 +259,6 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
       return;
     }
     builderVM.selectPart(cat, product);
-  };
-
-  const rankPool = (cat: Category, target: number) => {
-    let pool = productsOf(cat);
-    if (brandFilter.trim()) {
-      const filtered = pool.filter((p) => matchesBrandOrName(p, brandFilter));
-      if (filtered.length) pool = filtered;
-    }
-    return [...pool].sort((a, b) => Math.abs(a.price - target) - Math.abs(b.price - target));
   };
 
   // Sync in any parts that were loaded into builderVM (e.g. from Community Builds or Profile)
@@ -228,10 +279,9 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
           (p) => p.id === part.id || p.name.toLowerCase() === part.name.toLowerCase()
         );
         const chosen = catalogMatch || part;
-        const ranked = rankPool(cat, chosen.price).filter((p) => p.id !== chosen.id);
         nextSlots[cat] = {
           chosen,
-          alternatives: ranked.slice(0, 3),
+          alternatives: [],
           source: 'manual',
         };
       }
@@ -347,13 +397,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
         return;
       }
       const chosen = result.assignment?.[cat] ?? null;
-      const alternatives = chosen
-        ? [...(pruned[cat] ?? [])]
-            .filter((p) => p.id !== chosen.id)
-            .sort((a, b) => Math.abs(a.price - chosen.price) - Math.abs(b.price - chosen.price))
-            .slice(0, 3)
-        : [];
-      next[cat] = { chosen, alternatives, source: 'ai' };
+      next[cat] = { chosen, alternatives: [], source: 'ai' };
       syncToBuilder(cat, chosen);
     });
     setSlots(next);
@@ -411,8 +455,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     }
     const product = catalog.find((p) => p.id === productId);
     if (!product) return;
-    const ranked = rankPool(cat, product.price).filter((p) => p.id !== product.id);
-    setSlots((prev) => ({ ...prev, [cat]: { chosen: product, alternatives: ranked.slice(0, 3), source: 'manual' } }));
+    setSlots((prev) => ({ ...prev, [cat]: { chosen: product, alternatives: [], source: 'manual' } }));
     setPartInputText((prev) => ({ ...prev, [cat]: productLabel(product) }));
     syncToBuilder(cat, product);
   };
@@ -440,7 +483,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     setOpenSuggestFor(null);
   };
 
-  const handleUseAlternative = (cat: Category, index: number) => {
+  const handleUseAlternative = (cat: Category, alt: Product) => {
     setExplanations((prev) => {
       const next = { ...prev };
       delete next[cat];
@@ -448,15 +491,10 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
     });
     setOpenExplain((prev) => ({ ...prev, [cat]: false }));
     setFullBuildAi(null);
-    const entry = slots[cat];
-    const newChosen = entry.alternatives[index];
-    const restored = entry.chosen as Product;
-    const newAlts = [...entry.alternatives];
-    newAlts.splice(index, 1, restored);
-    const newSlots = { ...slots, [cat]: { chosen: newChosen, alternatives: newAlts, source: 'manual' } };
+    const newSlots = { ...slots, [cat]: { chosen: alt, alternatives: [], source: 'manual' as const } };
     setSlots(newSlots);
-    setPartInputText((prev) => ({ ...prev, [cat]: productLabel(newChosen) }));
-    syncToBuilder(cat, newChosen);
+    setPartInputText((prev) => ({ ...prev, [cat]: productLabel(alt) }));
+    syncToBuilder(cat, alt);
   };
 
   const filledSlots = CATEGORIES.filter((c) => slots[c].chosen);
@@ -913,7 +951,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
           )}
 
           {CATEGORIES.map((cat) => {
-            const { chosen, alternatives } = slots[cat];
+            const { chosen, alternatives } = slotsWithAlternatives[cat];
             const explainKey = cat;
             const altKey = cat;
             const suggestions = suggestionsFor(cat);
@@ -1057,8 +1095,8 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                         </button>
                         {openAlts[altKey] && (
                           <div className="alt-list">
-                            {alternatives.map((alt, i) => {
-                              const altExplainKey = `${cat}-${i}`;
+                            {alternatives.map((alt) => {
+                              const altExplainKey = `${cat}-${alt.id}`;
                               return (
                                 <div className="alt-card" key={alt.id}>
                                   <div className="alt-top">
@@ -1101,7 +1139,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                                     </div>
                                   )}
 
-                                  <button className="update-btn" onClick={() => handleUseAlternative(cat, i)}>Update</button>
+                                  <button className="update-btn" onClick={() => handleUseAlternative(cat, alt)}>Update</button>
                                 </div>
                               );
                             })}
@@ -1151,7 +1189,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
       <ReceiptCompletionModal
         isOpen={isCompletionModalOpen && completionModalTab === 'receipt'}
         onClose={() => setIsCompletionModalOpen(false)}
-        slots={slots}
+        slots={slotsWithAlternatives}
         totalPrice={totalPrice}
         useCase={useCase}
         authVM={authVM}
@@ -1161,7 +1199,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
       <UploadBuildCompletionModal
         isOpen={isCompletionModalOpen && completionModalTab === 'upload'}
         onClose={() => setIsCompletionModalOpen(false)}
-        slots={slots}
+        slots={slotsWithAlternatives}
         totalPrice={totalPrice}
         useCase={useCase}
         authVM={authVM}
@@ -1176,7 +1214,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
       <SaveBuildConfirmationModal
         isOpen={isSaveModalOpen}
         onClose={() => setIsSaveModalOpen(false)}
-        slots={slots}
+        slots={slotsWithAlternatives}
         totalPrice={totalPrice}
         initialBuildName={builderVM.buildName}
         onConfirmSave={async (savedName) => {
