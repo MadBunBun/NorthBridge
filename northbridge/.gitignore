@@ -27,10 +27,12 @@ dist-ssr
 *.sln
 *.sw?
 
-# Supabase temp & local CLI state
-supabase/.temp/
+# Supabase
+supabase/
 
 # Scraper
 scripts/scrape/
 
+# Documentation & notes
+CLOUD_INFRASTRUCTURE.md
 

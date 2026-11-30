@@ -146,7 +146,12 @@ export function useBuilderViewModel(onBuildSaved?: () => void) {
   // optimizing for minimum price delta from the user's current selection.
   // --------------------------------------------------------------------------
   const suggestFix = async (category: Category, domain: Product[]): Promise<Product | null> => {
-    const domains: Domains = { [category]: domain };
+    let candidateDomain = domain;
+    if (category === 'CPU' && !selectedParts.GPU) {
+      const igpuPool = domain.filter(hasIntegratedGraphics);
+      if (igpuPool.length > 0) candidateDomain = igpuPool;
+    }
+    const domains: Domains = { [category]: candidateDomain };
     for (const [cat, part] of Object.entries(selectedParts)) {
       if (cat !== category && part) domains[cat as Category] = [part];
     }

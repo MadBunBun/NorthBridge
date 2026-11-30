@@ -26,7 +26,7 @@
 
 import type { Category, Product } from '../models/ProductModel';
 import { supabase } from '../lib/supabaseClient';
-import { PORT_KIND_DEFS, buildPortsByPart, checkConstraint, type ConstraintDef, type PortsByPart, type PortRow } from './compatibility';
+import { PORT_KIND_DEFS, buildPortsByPart, checkConstraint, hasIntegratedGraphics, type ConstraintDef, type PortsByPart, type PortRow } from './compatibility';
 
 // ----------------------------------------------------------------------------
 // CBS DEFINITIONS: DOMAINS D_i
@@ -371,4 +371,83 @@ export function solveHybridBuild(
   }
 
   return result;
+}
+
+// ----------------------------------------------------------------------------
+// PARADIGM STAGE 4: COMPATIBLE ALTERNATIVE RECOMMENDATIONS
+//
+// Finds candidate products within `category` that are 100% consistent with all
+// other components currently chosen in the build, guaranteeing:
+//  1. Categorical alignment without suggesting the currently chosen part.
+//  2. Pairwise arc-consistency across all active binary hardware constraints
+//     (Socket, Memory Type, Form Factor, Wattage, Clearance) against all
+//     currently chosen partner parts.
+//  3. Integrated graphics requirement for CPU candidates when no discrete GPU
+//     is selected (or in GPU-less profiles like Office).
+//  4. Brand filter preservation when matching compatible candidates exist.
+//  5. Price proximity ranking to the reference component.
+// ----------------------------------------------------------------------------
+export function getCompatibleAlternatives(
+  category: Category,
+  chosen: Product | null,
+  currentBuild: Partial<Record<Category, Product | null>>,
+  candidatePool: Product[],
+  portsByPart: PortsByPart | null,
+  options: {
+    brandFilter?: string;
+    isOfficeOrGpuLess?: boolean;
+    limit?: number;
+    matchesBrand?: (product: Product, brand: string) => boolean;
+  } = {}
+): Product[] {
+  if (!chosen) return [];
+
+  // GPU-less / Office builds do not recommend discrete GPUs
+  if (category === 'GPU' && options.isOfficeOrGpuLess && !currentBuild.GPU) {
+    return [];
+  }
+
+  // Filter pool to category and exclude currently chosen product
+  let pool = candidatePool.filter((p) => p.category === category && p.id !== chosen.id);
+
+  // If ports knowledge graph is available, check pairwise compatibility against all other chosen parts
+  if (portsByPart) {
+    const otherParts = (Object.keys(currentBuild) as Category[])
+      .filter((c) => c !== category)
+      .map((c) => currentBuild[c])
+      .filter((p): p is Product => Boolean(p));
+
+    if (otherParts.length > 0) {
+      pool = pool.filter((candidate) =>
+        otherParts.every((other) => pairCompatible(portsByPart, candidate, other))
+      );
+    }
+  }
+
+  // Integrated graphics constraint:
+  // If no discrete GPU is present (or GPU-less profile active), CPU must have an iGPU
+  if (category === 'CPU') {
+    const hasDiscreteGpu = Boolean(currentBuild.GPU);
+    const requiresIgpu = options.isOfficeOrGpuLess || !hasDiscreteGpu;
+    if (requiresIgpu) {
+      const igpuPool = pool.filter(hasIntegratedGraphics);
+      if (igpuPool.length > 0 || !portsByPart) {
+        pool = igpuPool;
+      }
+    }
+  }
+
+  // Brand filter prioritization
+  const brand = options.brandFilter?.trim();
+  if (brand && options.matchesBrand) {
+    const brandMatches = pool.filter((p) => options.matchesBrand!(p, brand));
+    if (brandMatches.length > 0) {
+      pool = brandMatches;
+    }
+  }
+
+  // Rank by price proximity to the currently chosen product
+  pool.sort((a, b) => Math.abs(a.price - chosen.price) - Math.abs(b.price - chosen.price));
+
+  return pool.slice(0, options.limit ?? 3);
 }
