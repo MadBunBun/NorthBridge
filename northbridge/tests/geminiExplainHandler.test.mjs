@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleExplainRequest } from '../supabase/functions/gemini-explain/handler.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  filterValidPartUuids,
+  handleExplainRequest,
+} from '../supabase/functions/gemini-explain/handler.ts';
 import {
   PROMPT_VERSION,
   CACHE_TTL_DAYS,
@@ -143,7 +148,8 @@ function createHarness({
     fetchImpl: async (url, init) => {
       const parsedBody = JSON.parse(String(init?.body ?? '{}'));
       const promptText = parsedBody?.contents?.[0]?.parts?.[0]?.text ?? '';
-      calls.geminiCalls.push({ url: String(url), body: parsedBody, promptText });
+      const headers = Object.fromEntries(new Headers(init?.headers).entries());
+      calls.geminiCalls.push({ url: String(url), headers, body: parsedBody, promptText });
       if (geminiResponseFactory) {
         return geminiResponseFactory(parsedBody, promptText, calls.geminiCalls.length);
       }
@@ -925,4 +931,99 @@ test('smoke test: performance, wattage, comparison, alternative, and bottleneck 
   );
   assert.equal((await bnHit.json()).cached, true);
   assert.equal(bnHarness.calls.geminiCalls.length, 1);
+});
+
+test('filterValidPartUuids filters non-UUIDs and index.ts filters UUIDs before PostgREST .in(pcpart_id)', () => {
+  const validUuidUpper = '550E8400-E29B-41D4-A716-446655440000';
+  const validUuidLower = '123e4567-e89b-12d3-a456-426614174000';
+  assert.deepEqual(
+    filterValidPartUuids(['cpu-1', validUuidUpper, 'not-a-uuid', validUuidLower, '']),
+    [validUuidUpper, validUuidLower]
+  );
+  assert.deepEqual(filterValidPartUuids(['cpu-1', '12345']), []);
+
+  const indexSource = fs.readFileSync(
+    path.resolve('supabase/functions/gemini-explain/index.ts'),
+    'utf8'
+  );
+  assert.match(indexSource, /filterValidPartUuids\(/);
+  assert.match(indexSource, /if \(validIds\.length === 0\) return partsMap;/);
+  assert.match(indexSource, /\.in\('pcpart_id', validIds\)/);
+});
+
+test('Gemini fetch uses x-goog-api-key header instead of URL query and hides API key when fetch throws', async (t) => {
+  const secretKey = 'secret-gemini-api-key-12345';
+  const okHarness = createHarness({
+    apiKey: secretKey,
+    geminiResponseFactory: () => makeGeminiTextResponse('Good 1080p gaming CPU.'),
+  });
+  const okRes = await handleExplainRequest(
+    makeRequest({ type: 'choice', data: { category: 'CPU', part: { id: 'cpu-1' }, useCase: 'Gaming', budget: 50000 } }),
+    okHarness.deps
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal(okHarness.calls.geminiCalls.length, 1);
+  assert.equal(okHarness.calls.geminiCalls[0].url.includes(secretKey), false);
+  assert.equal(okHarness.calls.geminiCalls[0].url.includes('?key='), false);
+  assert.equal(okHarness.calls.geminiCalls[0].headers['x-goog-api-key'], secretKey);
+
+  const warned = [];
+  t.mock.method(console, 'warn', (...args) => {
+    warned.push(args.map((a) => String(a)).join(' '));
+  });
+
+  const throwHarness = createHarness({ apiKey: secretKey });
+  throwHarness.deps.fetchImpl = async () => {
+    throw new TypeError(`Network error calling endpoint with key=${secretKey}`);
+  };
+  const errRes = await handleExplainRequest(
+    makeRequest({ type: 'choice', data: { category: 'CPU', part: { id: 'cpu-1' }, useCase: 'Gaming', budget: 50000 } }),
+    throwHarness.deps
+  );
+  assert.equal(errRes.status, 502);
+  const errText = await errRes.text();
+  assert.equal(errText.includes(secretKey), false);
+  assert.deepEqual(JSON.parse(errText), { error: 'Upstream Gemini request failed.' });
+  assert.equal(throwHarness.calls.upsertBatches.length, 0);
+  assert.equal(warned.length, 1);
+  assert.equal(warned[0].includes(secretKey), false);
+});
+
+test('builder rejects duplicate case-insensitive categories and prototype-pollution keys with 400', async () => {
+  const dupHarness = createHarness();
+  const dupRes = await handleExplainRequest(
+    makeRequest({
+      module: 'builder',
+      data: {
+        useCase: 'Gaming',
+        budget: 50000,
+        components: {
+          CPU: { id: 'cpu-1' },
+          cpu: { id: 'gpu-1' },
+        },
+      },
+    }),
+    dupHarness.deps
+  );
+  assert.equal(dupRes.status, 400);
+  assert.equal(dupHarness.calls.fetchPartsCalls.length, 0);
+  assert.equal(dupHarness.calls.geminiCalls.length, 0);
+
+  for (const dangerousKey of ['__proto__', 'constructor', 'prototype']) {
+    const protoHarness = createHarness();
+    const rawBody = JSON.stringify({
+      module: 'builder',
+      data: {
+        useCase: 'Gaming',
+        budget: 50000,
+        components: {
+          [dangerousKey]: { id: 'cpu-1' },
+        },
+      },
+    });
+    const res = await handleExplainRequest(makeRequest(null, { rawBody }), protoHarness.deps);
+    assert.equal(res.status, 400, `expected 400 for key=${dangerousKey}`);
+    assert.equal(protoHarness.calls.fetchPartsCalls.length, 0);
+    assert.equal(protoHarness.calls.geminiCalls.length, 0);
+  }
 });
