@@ -31,5 +31,6 @@ test('ai explanation cache migration defines table, indexes, RPC, RLS, and servi
   assert.match(sql, /set search_path = public/i);
   assert.match(sql, /grant select, insert, update, delete on\s+public\.nb_ai_explanation_cache\s+to service_role/i);
   assert.match(sql, /revoke all on function public\.increment_ai_cache_hit\(text\) from public/i);
+  assert.match(sql, /revoke all on function public\.increment_ai_cache_hit\(text\) from anon, authenticated/i);
   assert.match(sql, /grant execute on function public\.increment_ai_cache_hit\(text\) to service_role/i);
 });
