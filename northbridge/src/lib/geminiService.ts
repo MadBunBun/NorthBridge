@@ -150,7 +150,7 @@ async function callDirectGeminiText(promptText: string): Promise<string | null> 
   const directKey = import.meta.env.VITE_GEMINI_API_KEY;
   if (!directKey) return null;
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${directKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${directKey}`;
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -185,7 +185,7 @@ async function callDirectGeminiJson<T>(promptText: string, maxOutputTokens = 160
   const directKey = import.meta.env.VITE_GEMINI_API_KEY;
   if (!directKey) return null;
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${directKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${directKey}`;
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
