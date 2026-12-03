@@ -11,31 +11,7 @@
 import { supabase } from './supabaseClient';
 import type { Product } from '../models/ProductModel';
 import { formatPeso } from './formatters';
-
-const memoryCache = new Map<string, string>();
-
-function getCached(key: string): string | null {
-  if (memoryCache.has(key)) return memoryCache.get(key)!;
-  try {
-    const fromSession = sessionStorage.getItem(`nb_ai_v3_${key}`);
-    if (fromSession) {
-      memoryCache.set(key, fromSession);
-      return fromSession;
-    }
-  } catch {
-    // Ignore storage quota or access errors
-  }
-  return null;
-}
-
-function setCache(key: string, value: string): void {
-  memoryCache.set(key, value);
-  try {
-    sessionStorage.setItem(`nb_ai_v3_${key}`, value);
-  } catch {
-    // Ignore storage quota errors
-  }
-}
+import { getL1Cache, setL1Cache, isValidAiPayload } from './aiCacheStorage';
 
 // ---------------------------------------------------------------------------
 // Typed Payload & Response Interfaces for the 4 Core Modules
@@ -62,6 +38,7 @@ export interface BuilderExplanationResponse {
   componentExplanations: Record<string, string>;
   synergyNotes?: string;
   upgradePathAdvice?: string;
+  isFallback?: boolean;
 }
 
 // 2. Performance Calculator Module
@@ -82,6 +59,7 @@ export interface PerformanceExplanationResponse {
   tierAssessment: string;
   bottleneckAnalysis: string;
   recommendation: string;
+  isFallback?: boolean;
 }
 
 // 3. Wattage Calculator Module
@@ -103,6 +81,7 @@ export interface WattageExplanationResponse {
   headroomExplanation: string;
   psuRecommendation: string;
   efficiencyAdvice: string;
+  isFallback?: boolean;
 }
 
 // 4. Parts Comparison Module
@@ -118,6 +97,7 @@ export interface ComparisonExplanationResponse {
   specTradeoffs: string;
   pricePerformanceVerdict: string;
   recommendation: string;
+  isFallback?: boolean;
 }
 
 // Legacy single-item interfaces for backwards compatibility
@@ -259,13 +239,14 @@ function seedChoiceCaches(
   if (!componentExplanations) return;
   const budgetBucket = Math.round(budget / 10000);
   for (const [cat, part] of Object.entries(components)) {
-    if (!part || !componentExplanations[cat]) continue;
+    if (!part) continue;
     const text = componentExplanations[cat];
+    if (!isValidAiPayload('text', text)) continue;
     const primaryKey = `choice:${cat}:${part.id}:${useCase}:${tier || 'auto'}:${budgetBucket}`;
-    setCache(primaryKey, text);
+    setL1Cache(primaryKey, text);
     if (tier && tier !== 'auto') {
-      const fallbackKey = `choice:${cat}:${part.id}:${useCase}:auto:${budgetBucket}`;
-      setCache(fallbackKey, text);
+      const autoTierKey = `choice:${cat}:${part.id}:${useCase}:auto:${budgetBucket}`;
+      setL1Cache(autoTierKey, text);
     }
   }
 }
@@ -279,14 +260,16 @@ export async function explainFullBuild(params: BuilderExplanationParams): Promis
     .join('|');
 
   const cacheKey = `full_build:${useCase}:${tier || 'auto'}:${Math.round(budget / 10000)}:${partIds}`;
-  const cached = getCached(cacheKey);
+  const cached = getL1Cache(cacheKey);
   if (cached) {
     try {
       const parsed = JSON.parse(cached) as BuilderExplanationResponse;
-      if (parsed?.componentExplanations) {
-        seedChoiceCaches(components, parsed.componentExplanations, useCase, budget, tier);
+      if (isValidAiPayload('builder', parsed)) {
+        if (parsed.componentExplanations) {
+          seedChoiceCaches(components, parsed.componentExplanations, useCase, budget, tier);
+        }
+        return parsed;
       }
-      return parsed;
     } catch {
       // Fall through to query
     }
@@ -325,8 +308,8 @@ Respond ONLY with valid JSON matching this exact JSON schema:
     const { data, error } = await supabase.functions.invoke('gemini-explain', {
       body: { module: 'builder', data: params },
     });
-    if (!error && data?.result) {
-      setCache(cacheKey, JSON.stringify(data.result));
+    if (!error && data?.result && isValidAiPayload('builder', data.result)) {
+      setL1Cache(cacheKey, JSON.stringify(data.result));
       if (data.result.componentExplanations) {
         seedChoiceCaches(components, data.result.componentExplanations, useCase, budget, tier);
       }
@@ -339,8 +322,8 @@ Respond ONLY with valid JSON matching this exact JSON schema:
   // 2. Direct Gemini Fallback
   try {
     const directResult = await callDirectGeminiJson<BuilderExplanationResponse>(promptText, 1600);
-    if (directResult && directResult.overallSummary) {
-      setCache(cacheKey, JSON.stringify(directResult));
+    if (directResult && isValidAiPayload('builder', directResult)) {
+      setL1Cache(cacheKey, JSON.stringify(directResult));
       if (directResult.componentExplanations) {
         seedChoiceCaches(components, directResult.componentExplanations, useCase, budget, tier);
       }
@@ -449,9 +432,8 @@ Respond ONLY with valid JSON matching this exact JSON schema:
     componentExplanations: fallbackExplanations,
     synergyNotes: `CPU and GPU compute capabilities are well-synchronized, preventing hardware bottlenecks across ${useCase.toLowerCase()} tasks.`,
     upgradePathAdvice: `Expansion headroom allows simple future drop-in upgrades (extra RAM kit or secondary NVMe SSD) without rebuilding the platform.`,
+    isFallback: true,
   };
-  setCache(cacheKey, JSON.stringify(fallbackResponse));
-  seedChoiceCaches(components, fallbackResponse.componentExplanations, useCase, budget, tier);
   return fallbackResponse;
 }
 
@@ -463,10 +445,13 @@ export async function explainPerformance(params: PerformanceExplanationParams): 
   const { cpuName, cpuScore, gpuName, gpuScore, performanceScore, balanceRatio, tierLabel, weakerComponent, isImbalanced } = params;
   const cacheKey = `perf:${cpuName}:${gpuName}:${cpuScore}:${gpuScore}`;
 
-  const cached = getCached(cacheKey);
+  const cached = getL1Cache(cacheKey);
   if (cached) {
     try {
-      return JSON.parse(cached) as PerformanceExplanationResponse;
+      const parsed = JSON.parse(cached) as PerformanceExplanationResponse;
+      if (isValidAiPayload('performance', parsed)) {
+        return parsed;
+      }
     } catch {
       // Fall through
     }
@@ -494,8 +479,8 @@ Respond ONLY with valid JSON matching this schema:
     const { data, error } = await supabase.functions.invoke('gemini-explain', {
       body: { module: 'performance', data: params },
     });
-    if (!error && data?.result) {
-      setCache(cacheKey, JSON.stringify(data.result));
+    if (!error && data?.result && isValidAiPayload('performance', data.result)) {
+      setL1Cache(cacheKey, JSON.stringify(data.result));
       return data.result;
     }
   } catch {
@@ -505,8 +490,8 @@ Respond ONLY with valid JSON matching this schema:
   // 2. Direct Gemini Fallback
   try {
     const directResult = await callDirectGeminiJson<PerformanceExplanationResponse>(promptText, 750);
-    if (directResult && directResult.performanceSummary) {
-      setCache(cacheKey, JSON.stringify(directResult));
+    if (directResult && isValidAiPayload('performance', directResult)) {
+      setL1Cache(cacheKey, JSON.stringify(directResult));
       return directResult;
     }
   } catch (e) {
@@ -523,8 +508,8 @@ Respond ONLY with valid JSON matching this schema:
     recommendation: isImbalanced
       ? `Consider pairing a more closely matched ${weakerComponent || 'component'} to maximize performance return on investment.`
       : 'This pairing achieves balanced efficiency across gaming and productive applications.',
+    isFallback: true,
   };
-  setCache(cacheKey, JSON.stringify(fallbackResponse));
   return fallbackResponse;
 }
 
@@ -536,10 +521,13 @@ export async function explainWattage(params: WattageExplanationParams): Promise<
   const { cpuWattage, gpuWattage, systemWattage, totalRawWattage, calculatedTDPWithHeadroom, recommendedPsu } = params;
   const cacheKey = `wattage:${cpuWattage}:${gpuWattage}:${systemWattage}:${calculatedTDPWithHeadroom}:${recommendedPsu?.name || 'none'}`;
 
-  const cached = getCached(cacheKey);
+  const cached = getL1Cache(cacheKey);
   if (cached) {
     try {
-      return JSON.parse(cached) as WattageExplanationResponse;
+      const parsed = JSON.parse(cached) as WattageExplanationResponse;
+      if (isValidAiPayload('wattage', parsed)) {
+        return parsed;
+      }
     } catch {
       // Fall through
     }
@@ -568,8 +556,8 @@ Respond ONLY with valid JSON matching this schema:
     const { data, error } = await supabase.functions.invoke('gemini-explain', {
       body: { module: 'wattage', data: params },
     });
-    if (!error && data?.result) {
-      setCache(cacheKey, JSON.stringify(data.result));
+    if (!error && data?.result && isValidAiPayload('wattage', data.result)) {
+      setL1Cache(cacheKey, JSON.stringify(data.result));
       return data.result;
     }
   } catch {
@@ -579,8 +567,8 @@ Respond ONLY with valid JSON matching this schema:
   // 2. Direct Gemini Fallback
   try {
     const directResult = await callDirectGeminiJson<WattageExplanationResponse>(promptText, 700);
-    if (directResult && directResult.wattageSummary) {
-      setCache(cacheKey, JSON.stringify(directResult));
+    if (directResult && isValidAiPayload('wattage', directResult)) {
+      setL1Cache(cacheKey, JSON.stringify(directResult));
       return directResult;
     }
   } catch (e) {
@@ -595,8 +583,8 @@ Respond ONLY with valid JSON matching this schema:
       ? `The ${recommendedPsu.name} (${recommendedPsu.capacity}W) satisfies your continuous power requirement with stable operating overhead.`
       : `An in-stock power supply with at least ${calculatedTDPWithHeadroom}W is recommended to safely power this configuration.`,
     efficiencyAdvice: 'Look for an 80 PLUS certified power supply to maintain electrical efficiency and lower electricity consumption.',
+    isFallback: true,
   };
-  setCache(cacheKey, JSON.stringify(fallbackResponse));
   return fallbackResponse;
 }
 
@@ -606,12 +594,16 @@ Respond ONLY with valid JSON matching this schema:
 
 export async function explainComparison(params: ComparisonExplanationParams): Promise<ComparisonExplanationResponse> {
   const { category, partA, partB, useCase = 'Gaming and General Productivity' } = params;
-  const cacheKey = `comp:${category}:${partA.id}:${partB.id}`;
+  const normalizedUseCase = (useCase.trim() || 'Gaming and General Productivity').replace(/\s+/g, ' ').toLowerCase();
+  const cacheKey = `comp:${category}:${partA.id}:${partB.id}:${normalizedUseCase}`;
 
-  const cached = getCached(cacheKey);
+  const cached = getL1Cache(cacheKey);
   if (cached) {
     try {
-      return JSON.parse(cached) as ComparisonExplanationResponse;
+      const parsed = JSON.parse(cached) as ComparisonExplanationResponse;
+      if (isValidAiPayload('comparison', parsed)) {
+        return parsed;
+      }
     } catch {
       // Fall through
     }
@@ -639,8 +631,8 @@ Respond ONLY with valid JSON matching this schema:
     const { data, error } = await supabase.functions.invoke('gemini-explain', {
       body: { module: 'comparison', data: params },
     });
-    if (!error && data?.result) {
-      setCache(cacheKey, JSON.stringify(data.result));
+    if (!error && data?.result && isValidAiPayload('comparison', data.result)) {
+      setL1Cache(cacheKey, JSON.stringify(data.result));
       return data.result;
     }
   } catch {
@@ -650,8 +642,8 @@ Respond ONLY with valid JSON matching this schema:
   // 2. Direct Gemini Fallback
   try {
     const directResult = await callDirectGeminiJson<ComparisonExplanationResponse>(promptText, 750);
-    if (directResult && directResult.comparisonSummary) {
-      setCache(cacheKey, JSON.stringify(directResult));
+    if (directResult && isValidAiPayload('comparison', directResult)) {
+      setL1Cache(cacheKey, JSON.stringify(directResult));
       return directResult;
     }
   } catch (e) {
@@ -668,8 +660,8 @@ Respond ONLY with valid JSON matching this schema:
       ? 'The price increase delivers proportional performance gains for heavy workloads.'
       : 'Cost savings make Part B a budget-conscious selection with solid baseline specs.',
     recommendation: `Choose ${partB.name} if prioritizing ${priceDiff > 0 ? 'higher performance ceiling' : 'cost savings'}, or stick with ${partA.name} for balanced utility.`,
+    isFallback: true,
   };
-  setCache(cacheKey, JSON.stringify(fallbackResponse));
   return fallbackResponse;
 }
 
@@ -678,11 +670,11 @@ Respond ONLY with valid JSON matching this schema:
 // ---------------------------------------------------------------------------
 
 export async function explainComponentChoice(params: ComponentChoiceParams): Promise<string> {
-  const { category, part, useCase, budget, tier, pairedWith } = params;
+  const { category, part, useCase, budget, tier } = params;
   const cacheKey = `choice:${category}:${part.id}:${useCase}:${tier || 'auto'}:${Math.round(budget / 10000)}`;
 
-  const cached = getCached(cacheKey);
-  if (cached) return cached;
+  const cached = getL1Cache(cacheKey);
+  if (cached && isValidAiPayload('text', cached)) return cached;
 
   const promptText = `TASK: Explain why this ${category} was selected for this PC build.
 
@@ -691,7 +683,6 @@ CONTEXT:
 - Total Budget: ${formatPeso(budget)} (${tier || 'Balanced'} tier)
 - Selected Component: ${part.name} (${formatPeso(part.price)})
 - Specs: ${JSON.stringify(part.specs || {})}
-- Paired Core Parts: CPU: ${pairedWith?.cpu || 'Not selected'}, GPU: ${pairedWith?.gpu || 'Not selected'}, Motherboard: ${pairedWith?.mobo || 'Not selected'}
 
 Explain in 2-3 clear, educational sentences why this part fits this ${useCase} build, translating its specs into real-world benefits for a Filipino student or builder.`;
 
@@ -699,8 +690,8 @@ Explain in 2-3 clear, educational sentences why this part fits this ${useCase} b
     const { data, error } = await supabase.functions.invoke('gemini-explain', {
       body: { type: 'choice', data: params },
     });
-    if (!error && data?.explanation) {
-      setCache(cacheKey, data.explanation);
+    if (!error && typeof data?.explanation === 'string' && isValidAiPayload('text', data.explanation)) {
+      setL1Cache(cacheKey, data.explanation);
       return data.explanation;
     }
   } catch {
@@ -709,8 +700,8 @@ Explain in 2-3 clear, educational sentences why this part fits this ${useCase} b
 
   try {
     const directResult = await callDirectGeminiText(promptText);
-    if (directResult) {
-      setCache(cacheKey, directResult);
+    if (directResult && isValidAiPayload('text', directResult)) {
+      setL1Cache(cacheKey, directResult);
       return directResult;
     }
   } catch (e) {
@@ -722,7 +713,6 @@ Explain in 2-3 clear, educational sentences why this part fits this ${useCase} b
     .map(([k, v]) => `${k}: ${v}`)
     .join(', ');
   const fallback = `${part.name} was selected for this ${useCase.toLowerCase()} build for balanced performance within your ${formatPeso(budget)} budget${specDetails ? ` (${specDetails})` : ''}.`;
-  setCache(cacheKey, fallback);
   return fallback;
 }
 
@@ -730,8 +720,8 @@ export async function explainAlternativeTradeoff(params: AlternativeTradeoffPara
   const { category, chosenPart, altPart, useCase } = params;
   const cacheKey = `alt:${category}:${chosenPart.id}:${altPart.id}:${useCase}`;
 
-  const cached = getCached(cacheKey);
-  if (cached) return cached;
+  const cached = getL1Cache(cacheKey);
+  if (cached && isValidAiPayload('text', cached)) return cached;
 
   const priceDiff = altPart.price - chosenPart.price;
   const comparison = priceDiff > 0
@@ -753,8 +743,8 @@ Explain in 2-3 plain sentences what the builder gains or sacrifices (real-world 
     const { data, error } = await supabase.functions.invoke('gemini-explain', {
       body: { type: 'alternative', data: params },
     });
-    if (!error && data?.explanation) {
-      setCache(cacheKey, data.explanation);
+    if (!error && typeof data?.explanation === 'string' && isValidAiPayload('text', data.explanation)) {
+      setL1Cache(cacheKey, data.explanation);
       return data.explanation;
     }
   } catch {
@@ -763,8 +753,8 @@ Explain in 2-3 plain sentences what the builder gains or sacrifices (real-world 
 
   try {
     const directResult = await callDirectGeminiText(promptText);
-    if (directResult) {
-      setCache(cacheKey, directResult);
+    if (directResult && isValidAiPayload('text', directResult)) {
+      setL1Cache(cacheKey, directResult);
       return directResult;
     }
   } catch (e) {
@@ -774,7 +764,6 @@ Explain in 2-3 plain sentences what the builder gains or sacrifices (real-world 
   const fallback = priceDiff < 0
     ? `Choosing ${altPart.name} saves ${formatPeso(Math.abs(priceDiff))} while keeping your build compatible for ${useCase.toLowerCase()} tasks.`
     : `Upgrading to ${altPart.name} costs ${formatPeso(priceDiff)} more, offering higher specifications for more demanding ${useCase.toLowerCase()} workloads.`;
-  setCache(cacheKey, fallback);
   return fallback;
 }
 
@@ -782,8 +771,8 @@ export async function explainSuggestedFix(params: SuggestedFixParams): Promise<s
   const { category, currentPart, fixPart } = params;
   const cacheKey = `fix:${category}:${currentPart.id}:${fixPart.id}`;
 
-  const cached = getCached(cacheKey);
-  if (cached) return cached;
+  const cached = getL1Cache(cacheKey);
+  if (cached && isValidAiPayload('text', cached)) return cached;
 
   const promptText = `TASK: Explain why swapping to this replacement ${category} resolves a hardware compatibility conflict.
 
@@ -798,8 +787,8 @@ Explain in 2-3 clear sentences why this replacement fixes the physical or electr
     const { data, error } = await supabase.functions.invoke('gemini-explain', {
       body: { type: 'conflict', data: params },
     });
-    if (!error && data?.explanation) {
-      setCache(cacheKey, data.explanation);
+    if (!error && typeof data?.explanation === 'string' && isValidAiPayload('text', data.explanation)) {
+      setL1Cache(cacheKey, data.explanation);
       return data.explanation;
     }
   } catch {
@@ -808,8 +797,8 @@ Explain in 2-3 clear sentences why this replacement fixes the physical or electr
 
   try {
     const directResult = await callDirectGeminiText(promptText);
-    if (directResult) {
-      setCache(cacheKey, directResult);
+    if (directResult && isValidAiPayload('text', directResult)) {
+      setL1Cache(cacheKey, directResult);
       return directResult;
     }
   } catch (e) {
@@ -817,7 +806,6 @@ Explain in 2-3 clear sentences why this replacement fixes the physical or electr
   }
 
   const fallback = `Swapping to ${fixPart.name} (${formatPeso(fixPart.price)}) resolves the constraint conflict and provides full hardware compatibility with your other selected parts.`;
-  setCache(cacheKey, fallback);
   return fallback;
 }
 

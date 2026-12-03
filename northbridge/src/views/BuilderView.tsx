@@ -7,6 +7,7 @@ import { backtrackSearch, fetchPortsForDomains, pairCompatible, pruneDomains, so
 import { hasIntegratedGraphics, type PortsByPart } from '../shared/compatibility';
 import { estimatePerformanceScore } from '../shared/performanceScore';
 import { explainComponentChoice, explainAlternativeTradeoff, explainFullBuild, type BuilderExplanationResponse } from '../lib/geminiService';
+import { getAiActionButtonState } from '../lib/aiCacheStorage';
 import {
   getBuilderFilterConfig,
   fetchBuilderFilterConfigFromSupabase,
@@ -562,7 +563,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
 
     const chosen = slots[cat].chosen;
     if (isOpening && chosen) {
-      const existing = explanations[cat] || fullBuildAi?.componentExplanations?.[cat];
+      const existing = explanations[cat] || (!fullBuildAi?.isFallback ? fullBuildAi?.componentExplanations?.[cat] : undefined);
       if (existing) {
         if (!explanations[cat]) {
           setExplanations((p) => ({ ...p, [cat]: existing }));
@@ -577,11 +578,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
           part: chosen,
           useCase,
           budget,
-          pairedWith: {
-            cpu: slots.CPU?.chosen?.name,
-            gpu: slots.GPU?.chosen?.name,
-            mobo: slots.Motherboard?.chosen?.name,
-          },
+          tier: overBudget ? 'Over-budget' : undefined,
         });
         setExplanations((p) => ({ ...p, [cat]: text }));
       } catch (err) {
@@ -649,7 +646,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
         useCaseConfig: activeUseCaseConfig,
       });
       setFullBuildAi(response);
-      if (response.componentExplanations) {
+      if (!response.isFallback && response.componentExplanations) {
         setExplanations((prev) => ({
           ...prev,
           ...response.componentExplanations,
@@ -661,6 +658,15 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
       setFullBuildAiLoading(false);
     }
   };
+
+  const buildAiBtn = getAiActionButtonState({
+    loading: fullBuildAiLoading,
+    data: fullBuildAi,
+    idleLabel: 'Review Build with Gemini',
+    loadingLabel: 'Reviewing Build…',
+    loadedLabel: 'Review Loaded',
+    retryLabel: 'Retry Review with Gemini',
+  });
 
   return (
     <div className="builder-view">
@@ -757,7 +763,12 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
               max={filterConfig.budgetConfig.max}
               step={filterConfig.budgetConfig.step}
               value={budget}
-              onChange={(e) => setBudget(Number(e.target.value))}
+              onChange={(e) => {
+                setBudget(Number(e.target.value));
+                setFullBuildAi(null);
+                setExplanations({});
+                setOpenExplain({});
+              }}
             />
             <div className="budget-range">
               <span>{formatPeso(filterConfig.budgetConfig.min)}</span>
@@ -771,7 +782,14 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                   key={uc.id}
                   type="button"
                   className={`usecase-btn ${useCase.toLowerCase() === uc.name.toLowerCase() ? 'active' : ''}`}
-                  onClick={() => { setUseCase(uc.name); setFullBuildAi(null); }}
+                  onClick={() => {
+                    setUseCase(uc.name);
+                    setFullBuildAi(null);
+                    setExplanations({});
+                    setAltExplanations({});
+                    setOpenExplain({});
+                    setOpenAltExplain({});
+                  }}
                   title={uc.description}
                 >
                   {uc.name}
@@ -888,9 +906,9 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                   type="button"
                   className="btn-build-ai"
                   onClick={handleExplainFullBuild}
-                  disabled={fullBuildAiLoading}
+                  disabled={buildAiBtn.disabled}
                 >
-                  {fullBuildAiLoading ? 'Reviewing Build…' : fullBuildAi ? 'Regenerate Review' : 'Review Build with Gemini'}
+                  {buildAiBtn.label}
                 </button>
               </div>
 
@@ -1070,7 +1088,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                         ) : explaining[explainKey] ? (
                           <span className="ai-loading">Generating hardware explanation…</span>
                         ) : (
-                          explanations[explainKey] || fullBuildAi?.componentExplanations?.[cat] || 'No explanation available.'
+                          explanations[explainKey] || (!fullBuildAi?.isFallback ? fullBuildAi?.componentExplanations?.[cat] : undefined) || 'No explanation available.'
                         )}
                       </div>
                     )}
