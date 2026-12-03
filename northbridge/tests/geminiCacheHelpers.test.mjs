@@ -208,12 +208,16 @@ test('recomputePerformanceMetrics and recomputeWattageMetrics derive canonical v
   assert.equal(perf.performanceScore, Math.round(Math.sqrt(60 * 90)));
   assert.equal(perf.weakerComponent, 'CPU');
   assert.equal(perf.isImbalanced, false);
-  assert.equal(perf.tierLabel, 'High');
+  assert.equal(perf.tierLabel, 'High-end');
 
   const imbalanced = recomputePerformanceMetrics({ cpuName: 'Celeron', cpuScore: 20, gpuName: 'RTX 4090', gpuScore: 100 });
   assert.equal(imbalanced.isImbalanced, true);
   assert.equal(imbalanced.weakerComponent, 'CPU');
-  assert.equal(imbalanced.tierLabel, 'Mid-Range');
+  assert.equal(imbalanced.tierLabel, 'Performance');
+
+  const midRange = recomputePerformanceMetrics({ cpuName: 'Athlon', cpuScore: 25, gpuName: 'GT 1030', gpuScore: 25 });
+  assert.equal(midRange.performanceScore, 25);
+  assert.equal(midRange.tierLabel, 'Mid-range');
 
   const clamped = recomputePerformanceMetrics({ cpuName: 'Bad\nCPU', cpuScore: -25, gpuName: 'Hot GPU', gpuScore: 999 });
   assert.equal(clamped.cpuName, 'Bad CPU');
@@ -230,8 +234,25 @@ test('recomputePerformanceMetrics and recomputeWattageMetrics derive canonical v
   assert.equal(nanPerf.balanceRatio, 0);
   assert.equal(nanPerf.tierLabel, 'Entry');
 
-  const ultra = recomputePerformanceMetrics({ cpuName: '9800X3D', cpuScore: 95, gpuName: 'RTX 5090', gpuScore: 98 });
-  assert.equal(ultra.tierLabel, 'Ultra');
+  const enthusiast = recomputePerformanceMetrics({ cpuName: '9800X3D', cpuScore: 95, gpuName: 'RTX 5090', gpuScore: 98 });
+  assert.equal(enthusiast.tierLabel, 'Enthusiast');
+
+  // Exact band boundary checks matching src/shared/performanceScore.ts
+  for (const [score, expectedTier] of [
+    [19, 'Entry'],
+    [20, 'Mid-range'],
+    [39, 'Mid-range'],
+    [40, 'Performance'],
+    [59, 'Performance'],
+    [60, 'High-end'],
+    [79, 'High-end'],
+    [80, 'Enthusiast'],
+  ]) {
+    assert.equal(
+      recomputePerformanceMetrics({ cpuName: 'CPU', cpuScore: score, gpuName: 'GPU', gpuScore: score }).tierLabel,
+      expectedTier
+    );
+  }
 
   const watt = recomputeWattageMetrics({
     cpuWattage: 65,

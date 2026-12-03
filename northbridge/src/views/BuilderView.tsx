@@ -763,7 +763,12 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
               max={filterConfig.budgetConfig.max}
               step={filterConfig.budgetConfig.step}
               value={budget}
-              onChange={(e) => { setBudget(Number(e.target.value)); setFullBuildAi(null); }}
+              onChange={(e) => {
+                setBudget(Number(e.target.value));
+                setFullBuildAi(null);
+                setExplanations({});
+                setOpenExplain({});
+              }}
             />
             <div className="budget-range">
               <span>{formatPeso(filterConfig.budgetConfig.min)}</span>
@@ -777,7 +782,14 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                   key={uc.id}
                   type="button"
                   className={`usecase-btn ${useCase.toLowerCase() === uc.name.toLowerCase() ? 'active' : ''}`}
-                  onClick={() => { setUseCase(uc.name); setFullBuildAi(null); setExplanations({}); setAltExplanations({}); }}
+                  onClick={() => {
+                    setUseCase(uc.name);
+                    setFullBuildAi(null);
+                    setExplanations({});
+                    setAltExplanations({});
+                    setOpenExplain({});
+                    setOpenAltExplain({});
+                  }}
                   title={uc.description}
                 >
                   {uc.name}
@@ -1076,7 +1088,7 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
                         ) : explaining[explainKey] ? (
                           <span className="ai-loading">Generating hardware explanation…</span>
                         ) : (
-                          explanations[explainKey] || fullBuildAi?.componentExplanations?.[cat] || 'No explanation available.'
+                          explanations[explainKey] || (!fullBuildAi?.isFallback ? fullBuildAi?.componentExplanations?.[cat] : undefined) || 'No explanation available.'
                         )}
                       </div>
                     )}

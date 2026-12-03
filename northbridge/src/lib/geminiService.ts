@@ -594,7 +594,8 @@ Respond ONLY with valid JSON matching this schema:
 
 export async function explainComparison(params: ComparisonExplanationParams): Promise<ComparisonExplanationResponse> {
   const { category, partA, partB, useCase = 'Gaming and General Productivity' } = params;
-  const cacheKey = `comp:${category}:${partA.id}:${partB.id}`;
+  const normalizedUseCase = (useCase.trim() || 'Gaming and General Productivity').replace(/\s+/g, ' ').toLowerCase();
+  const cacheKey = `comp:${category}:${partA.id}:${partB.id}:${normalizedUseCase}`;
 
   const cached = getL1Cache(cacheKey);
   if (cached) {

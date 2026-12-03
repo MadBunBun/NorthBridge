@@ -38,4 +38,5 @@ test('geminiService.ts marks structured fallbacks with isFallback: true and neve
   assert.doesNotMatch(src, /set(?:L1)?Cache\([^)]*fallback/i);
   assert.doesNotMatch(src, /seedChoiceCaches\([^)]*fallback/i);
   assert.doesNotMatch(src, /Paired Core Parts:/);
+  assert.match(src, /`comp:\$\{category\}:\$\{partA\.id\}:\$\{partB\.id\}:\$\{/);
 });

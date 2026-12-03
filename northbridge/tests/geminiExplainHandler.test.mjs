@@ -360,7 +360,7 @@ test('builder miss calls Gemini, seeds choice cache rows, hits builder on reorde
       ),
   });
 
-  // 1. Builder cache miss
+  // 1. Builder cache miss (clean build without issues)
   const missRes = await handleExplainRequest(
     makeRequest({
       module: 'builder',
@@ -368,7 +368,6 @@ test('builder miss calls Gemini, seeds choice cache rows, hits builder on reorde
         useCase: 'Gaming',
         budget: 52000,
         tier: 'Balanced',
-        issues: ['Issue B', 'Issue A'],
         components: {
           GPU: { id: 'gpu-1' },
           CPU: { id: 'cpu-1' },
@@ -395,7 +394,7 @@ test('builder miss calls Gemini, seeds choice cache rows, hits builder on reorde
   assert.equal(builderRow.hit_count, 0);
   assert.equal(builderRow.expires_at, computeExpiresAtIso(new Date('2026-12-03T10:00:00.000Z')));
 
-  // 2. Second builder call with reordered components, reordered/duplicated issues, whitespace/case diffs, same 10k budget bucket
+  // 2. Second builder call with reordered components, whitespace/case diffs, same 10k budget bucket
   const hitRes = await handleExplainRequest(
     makeRequest({
       module: 'builder',
@@ -403,7 +402,6 @@ test('builder miss calls Gemini, seeds choice cache rows, hits builder on reorde
         useCase: '  gaming ',
         budget: 49000,
         tier: 'balanced',
-        issues: ['issue a', 'ISSUE B', 'issue a'],
         components: {
           CPU: { id: 'cpu-1' },
           GPU: { id: 'gpu-1' },
@@ -733,7 +731,7 @@ test('smoke test: performance, wattage, comparison, alternative, and bottleneck 
       makeGeminiTextResponse(
         JSON.stringify({
           performanceSummary: 'CPU limits this GPU pairing.',
-          tierAssessment: 'Mid-Range overall score.',
+          tierAssessment: 'Performance overall score.',
           bottleneckAnalysis: 'CPU holds back the RTX 4070.',
           recommendation: 'Upgrade CPU.',
         })
@@ -759,7 +757,7 @@ test('smoke test: performance, wattage, comparison, alternative, and bottleneck 
   assert.equal(perfMiss.status, 200);
   assert.equal((await perfMiss.json()).cached, false);
   const perfPrompt = perfHarness.calls.geminiCalls[0].promptText;
-  assert.match(perfPrompt, /45\/100 \(Mid-Range Tier\)/);
+  assert.match(perfPrompt, /45\/100 \(Performance Tier\)/);
   assert.match(perfPrompt, /0\.20 \(Bottleneck detected/);
   assert.match(perfPrompt, /Weaker Component: CPU/);
   assert.doesNotMatch(perfPrompt, /SPOOFED_ULTRA/);
@@ -1026,4 +1024,310 @@ test('builder rejects duplicate case-insensitive categories and prototype-pollut
     assert.equal(protoHarness.calls.fetchPartsCalls.length, 0);
     assert.equal(protoHarness.calls.geminiCalls.length, 0);
   }
+});
+
+test('builder with issues skips choice seeding, normalizes issue cache hits, and caps issues at 10', async () => {
+  const harness = createHarness({
+    geminiResponseFactory: () =>
+      makeGeminiTextResponse(
+        JSON.stringify({
+          overallSummary: 'Build has compatibility notices.',
+          componentExplanations: {
+            CPU: 'Steered CPU note mentioning compatibility issue.',
+            GPU: 'Steered GPU note mentioning compatibility issue.',
+          },
+          synergyNotes: 'CPU and GPU pairing.',
+          upgradePathAdvice: 'Resolve socket conflict.',
+        })
+      ),
+  });
+
+  // 1. Builder request with issues upserts only the builder row (0 choice rows seeded)
+  const missRes = await handleExplainRequest(
+    makeRequest({
+      module: 'builder',
+      data: {
+        useCase: 'Gaming',
+        budget: 52000,
+        tier: 'Balanced',
+        issues: ['Issue B', 'Issue A'],
+        components: {
+          GPU: { id: 'gpu-1' },
+          CPU: { id: 'cpu-1' },
+        },
+      },
+    }),
+    harness.deps
+  );
+  assert.equal(missRes.status, 200);
+  assert.equal((await missRes.json()).cached, false);
+  assert.equal(harness.calls.upsertBatches.length, 1);
+  assert.equal(harness.calls.upsertBatches[0].length, 1);
+  assert.equal(harness.calls.upsertBatches[0][0].module, 'builder');
+
+  // 2. Reordered / duplicated / different-case issues still hit the builder row
+  const hitRes = await handleExplainRequest(
+    makeRequest({
+      module: 'builder',
+      data: {
+        useCase: 'gaming',
+        budget: 49000,
+        tier: 'balanced',
+        issues: ['issue a', 'ISSUE B', 'issue a'],
+        components: {
+          CPU: { id: 'cpu-1' },
+          GPU: { id: 'gpu-1' },
+        },
+      },
+    }),
+    harness.deps
+  );
+  assert.equal(hitRes.status, 200);
+  assert.equal((await hitRes.json()).cached, true);
+  assert.equal(harness.calls.geminiCalls.length, 1);
+
+  // 3. Standalone choice lookup misses cache because issues suppressed choice seeding
+  const choiceRes = await handleExplainRequest(
+    makeRequest({
+      type: 'choice',
+      data: {
+        category: 'GPU',
+        part: { id: 'gpu-1' },
+        useCase: 'Gaming',
+        tier: 'Balanced',
+        budget: 52000,
+      },
+    }),
+    harness.deps
+  );
+  assert.equal(choiceRes.status, 200);
+  assert.equal((await choiceRes.json()).cached, false);
+  assert.equal(harness.calls.geminiCalls.length, 2);
+
+  // 4. More than 10 sanitized issues are capped at 10 in both prompt and cache key
+  const capHarness = createHarness({
+    geminiResponseFactory: () =>
+      makeGeminiTextResponse(
+        JSON.stringify({
+          overallSummary: 'Capped issues build summary.',
+          componentExplanations: { CPU: 'CPU note.' },
+          synergyNotes: 'Balanced.',
+          upgradePathAdvice: 'Upgrade later.',
+        })
+      ),
+  });
+  const thirteenIssues = Array.from({ length: 13 }, (_, idx) => `Notice ${String(idx + 1).padStart(2, '0')}`);
+  const capRes1 = await handleExplainRequest(
+    makeRequest({
+      module: 'builder',
+      data: {
+        useCase: 'Gaming',
+        budget: 50000,
+        issues: ['   ', ...thirteenIssues],
+        components: { CPU: { id: 'cpu-1' } },
+      },
+    }),
+    capHarness.deps
+  );
+  assert.equal(capRes1.status, 200);
+  assert.equal((await capRes1.json()).cached, false);
+  const capPrompt = capHarness.calls.geminiCalls[0].promptText;
+  assert.match(capPrompt, /Notice 01/);
+  assert.match(capPrompt, /Notice 10/);
+  assert.doesNotMatch(capPrompt, /Notice 11/);
+  assert.doesNotMatch(capPrompt, /Notice 12/);
+  assert.doesNotMatch(capPrompt, /Notice 13/);
+
+  const capRes2 = await handleExplainRequest(
+    makeRequest({
+      module: 'builder',
+      data: {
+        useCase: 'Gaming',
+        budget: 50000,
+        issues: thirteenIssues.slice(0, 10),
+        components: { CPU: { id: 'cpu-1' } },
+      },
+    }),
+    capHarness.deps
+  );
+  assert.equal(capRes2.status, 200);
+  assert.equal((await capRes2.json()).cached, true);
+  assert.equal(capHarness.calls.geminiCalls.length, 1);
+});
+
+test('conflict cache key separates legacy conflict and suggestedFix shapes with identical parts and issue', async () => {
+  const harness = createHarness({
+    geminiResponseFactory: (_, prompt) =>
+      makeGeminiTextResponse(
+        prompt.includes('Suggested Fix:') ? 'Fix explanation text.' : 'Legacy conflict explanation text.'
+      ),
+  });
+
+  const legacyPayload = {
+    type: 'conflict',
+    data: {
+      category: 'Motherboard',
+      partA: { id: 'mobo-lga' },
+      partB: { id: 'mobo-1' },
+      issueDescription: 'Socket mismatch',
+    },
+  };
+  const fixPayload = {
+    type: 'conflict',
+    data: {
+      category: 'Motherboard',
+      currentPart: { id: 'mobo-lga' },
+      fixPart: { id: 'mobo-1' },
+      issueDescription: 'Socket mismatch',
+    },
+  };
+
+  const legacyRes = await handleExplainRequest(makeRequest(legacyPayload), harness.deps);
+  assert.equal(legacyRes.status, 200);
+  const legacyJson = await legacyRes.json();
+  assert.equal(legacyJson.cached, false);
+  assert.equal(legacyJson.explanation, 'Legacy conflict explanation text.');
+
+  const fixRes = await handleExplainRequest(makeRequest(fixPayload), harness.deps);
+  assert.equal(fixRes.status, 200);
+  const fixJson = await fixRes.json();
+  assert.equal(fixJson.cached, false);
+  assert.equal(fixJson.explanation, 'Fix explanation text.');
+  assert.equal(harness.calls.geminiCalls.length, 2);
+  assert.equal(harness.calls.upsertBatches.length, 2);
+  assert.notEqual(
+    harness.calls.upsertBatches[0][0].cache_key,
+    harness.calls.upsertBatches[1][0].cache_key
+  );
+
+  // Repeating both hits their respective cache entries
+  assert.equal((await (await handleExplainRequest(makeRequest(legacyPayload), harness.deps)).json()).explanation, 'Legacy conflict explanation text.');
+  assert.equal((await (await handleExplainRequest(makeRequest(fixPayload), harness.deps)).json()).explanation, 'Fix explanation text.');
+  assert.equal(harness.calls.geminiCalls.length, 2);
+});
+
+test('corrupted or empty DB cache rows fail isCacheableResponse and fall through to Gemini', async () => {
+  const choiceKey = await computeCacheKey(
+    'choice',
+    buildChoiceCanonicalPayload({
+      category: 'CPU',
+      partId: 'cpu-1',
+      useCase: 'Office',
+      budget: 30000,
+    })
+  );
+
+  const harness = createHarness({
+    initialRows: [
+      {
+        cache_key: choiceKey,
+        module: 'choice',
+        prompt_version: PROMPT_VERSION,
+        response: { explanation: '' },
+        metadata: {},
+        hit_count: 5,
+        updated_at: '2026-12-03T10:00:00.000Z',
+        expires_at: '2027-01-02T10:00:00.000Z',
+      },
+    ],
+    geminiResponseFactory: () => makeGeminiTextResponse('Fresh repaired explanation.'),
+  });
+
+  const res = await handleExplainRequest(
+    makeRequest({ type: 'choice', data: { category: 'CPU', part: { id: 'cpu-1' }, useCase: 'Office', budget: 30000 } }),
+    harness.deps
+  );
+  assert.equal(res.status, 200);
+  const json = await res.json();
+  assert.equal(json.cached, false);
+  assert.equal(json.explanation, 'Fresh repaired explanation.');
+  assert.equal(harness.calls.geminiCalls.length, 1);
+  assert.equal(harness.calls.incrementHitKeys.length, 0);
+  assert.equal(harness.calls.upsertBatches.length, 1);
+  assert.deepEqual(harness.cacheStore.get(choiceKey).response, { explanation: 'Fresh repaired explanation.' });
+
+  // Also test corrupted JSON module row ({ raw: ... })
+  const perfHarness = createHarness({
+    geminiResponseFactory: () =>
+      makeGeminiTextResponse(
+        JSON.stringify({
+          performanceSummary: 'Recovered performance summary.',
+          tierAssessment: 'Performance tier.',
+          bottleneckAnalysis: 'Balanced.',
+          recommendation: 'Keep as-is.',
+        })
+      ),
+  });
+  perfHarness.deps.getCached = async () => ({ raw: 'corrupted json' });
+  const perfRes = await handleExplainRequest(
+    makeRequest({
+      module: 'performance',
+      data: { cpuName: 'Ryzen 5 7600', cpuScore: 76, gpuName: 'RTX 4070', gpuScore: 88 },
+    }),
+    perfHarness.deps
+  );
+  assert.equal(perfRes.status, 200);
+  const perfJson = await perfRes.json();
+  assert.equal(perfJson.cached, false);
+  assert.equal(perfJson.result.performanceSummary, 'Recovered performance summary.');
+  assert.equal(perfHarness.calls.geminiCalls.length, 1);
+  assert.equal(perfHarness.calls.incrementHitKeys.length, 0);
+});
+
+test('builder rejects >12 active component slots with 400 and accepts 12 active slots plus nulls', async () => {
+  const partsMap = new Map(SAMPLE_PARTS);
+  const twelveComponents = {};
+  for (let i = 1; i <= 12; i++) {
+    const id = `part-${i}`;
+    partsMap.set(id, {
+      id,
+      name: `Part ${i}`,
+      price: 1000 * i,
+      category: `Cat${i}`,
+      specs: {},
+      benchmarkScore: null,
+    });
+    twelveComponents[`Cat${i}`] = { id };
+  }
+
+  const harness = createHarness({
+    partsMap,
+    geminiResponseFactory: () =>
+      makeGeminiTextResponse(
+        JSON.stringify({
+          overallSummary: '12-slot build summary.',
+          componentExplanations: {},
+          synergyNotes: 'Good synergy.',
+          upgradePathAdvice: 'Expand storage.',
+        })
+      ),
+  });
+
+  // 13 active slots -> 400 before any DB or Gemini calls
+  const thirteenComponents = { ...twelveComponents, Cat13: { id: 'cpu-1' } };
+  const overRes = await handleExplainRequest(
+    makeRequest({
+      module: 'builder',
+      data: { useCase: 'Gaming', budget: 80000, components: thirteenComponents },
+    }),
+    harness.deps
+  );
+  assert.equal(overRes.status, 400);
+  assert.equal(harness.calls.fetchPartsCalls.length, 0);
+  assert.equal(harness.calls.geminiCalls.length, 0);
+
+  // 12 active slots + inactive null slots -> 200
+  const okRes = await handleExplainRequest(
+    makeRequest({
+      module: 'builder',
+      data: {
+        useCase: 'Gaming',
+        budget: 80000,
+        components: { ...twelveComponents, Empty1: null, Empty2: undefined },
+      },
+    }),
+    harness.deps
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal(harness.calls.geminiCalls.length, 1);
 });
