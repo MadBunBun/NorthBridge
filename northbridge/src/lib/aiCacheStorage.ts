@@ -92,3 +92,30 @@ export function isValidAiPayload(kind: AiPayloadKind, value: unknown): boolean {
   const summary = record[requiredField];
   return typeof summary === 'string' && summary.trim().length > 0;
 }
+
+export interface AiActionButtonOptions {
+  loading: boolean;
+  data: { isFallback?: boolean } | null;
+  idleLabel: string;
+  loadingLabel: string;
+  loadedLabel: string;
+  retryLabel: string;
+}
+
+export interface AiActionButtonState {
+  disabled: boolean;
+  label: string;
+}
+
+export function getAiActionButtonState(opts: AiActionButtonOptions): AiActionButtonState {
+  if (opts.loading) {
+    return { disabled: true, label: opts.loadingLabel };
+  }
+  if (!opts.data) {
+    return { disabled: false, label: opts.idleLabel };
+  }
+  if (opts.data.isFallback) {
+    return { disabled: false, label: opts.retryLabel };
+  }
+  return { disabled: true, label: opts.loadedLabel };
+}

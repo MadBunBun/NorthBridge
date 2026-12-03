@@ -8,6 +8,7 @@ import {
   explainComparison,
   type ComparisonExplanationResponse,
 } from '../lib/geminiService';
+import { getAiActionButtonState } from '../lib/aiCacheStorage';
 import { formatPeso } from '../lib/formatters';
 
 export const COMPARISON_CATEGORIES: Category[] = ['CPU', 'GPU', 'RAM', 'Motherboard', 'PSU'];
@@ -534,6 +535,15 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
     ...combinedRawKeys.filter((k) => !priorityKeys.includes(k)),
   ];
 
+  const compAiBtn = getAiActionButtonState({
+    loading: compAiLoading,
+    data: compAi,
+    idleLabel: 'Analyze Comparison with Gemini',
+    loadingLabel: 'Analyzing…',
+    loadedLabel: 'Analysis Loaded',
+    retryLabel: 'Retry Analysis',
+  });
+
   return (
     <div className="comparison-view">
       <section className="comparison-head">
@@ -793,9 +803,9 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
                   type="button"
                   className="comp-btn comp-btn-primary comp-ai-btn"
                   onClick={handleGenerateAiComparison}
-                  disabled={compAiLoading}
+                  disabled={compAiBtn.disabled}
                 >
-                  {compAiLoading ? 'Analyzing…' : compAi ? 'Regenerate Analysis' : 'Analyze Comparison with Gemini'}
+                  {compAiBtn.label}
                 </button>
               </div>
 

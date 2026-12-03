@@ -9,6 +9,7 @@ import {
   type PerformanceExplanationResponse,
   type WattageExplanationResponse,
 } from '../lib/geminiService';
+import { getAiActionButtonState } from '../lib/aiCacheStorage';
 import type { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 import type { PageId } from '../models/NavigationModel';
 
@@ -294,6 +295,24 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({ authVM, navigate
     }
   };
 
+  const perfAiBtn = getAiActionButtonState({
+    loading: perfAiLoading,
+    data: perfAi,
+    idleLabel: 'Analyze with Gemini',
+    loadingLabel: 'Analyzing…',
+    loadedLabel: 'Analysis Loaded',
+    retryLabel: 'Retry Analysis',
+  });
+
+  const wattageAiBtn = getAiActionButtonState({
+    loading: wattageAiLoading,
+    data: wattageAi,
+    idleLabel: 'Analyze with Gemini',
+    loadingLabel: 'Analyzing…',
+    loadedLabel: 'Analysis Loaded',
+    retryLabel: 'Retry Analysis',
+  });
+
   return (
     <div className="calculator-view">
       <div className="calculator-tabs" role="tablist" aria-label="Calculator type">
@@ -425,9 +444,9 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({ authVM, navigate
                       type="button"
                       className="btn btn-primary calc-ai-btn"
                       onClick={handleExplainPerformance}
-                      disabled={perfAiLoading}
+                      disabled={perfAiBtn.disabled}
                     >
-                      {perfAiLoading ? 'Analyzing…' : perfAi ? 'Regenerate Analysis' : 'Analyze with Gemini'}
+                      {perfAiBtn.label}
                     </button>
                   </div>
 
@@ -593,9 +612,9 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({ authVM, navigate
                       type="button"
                       className="btn btn-primary calc-ai-btn"
                       onClick={handleExplainWattage}
-                      disabled={wattageAiLoading}
+                      disabled={wattageAiBtn.disabled}
                     >
-                      {wattageAiLoading ? 'Analyzing…' : wattageAi ? 'Regenerate Analysis' : 'Analyze with Gemini'}
+                      {wattageAiBtn.label}
                     </button>
                   </div>
 
