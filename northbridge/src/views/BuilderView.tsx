@@ -23,6 +23,7 @@ import { ReceiptCompletionModal } from './components/ReceiptCompletionModal';
 import { UploadBuildCompletionModal } from './components/UploadBuildCompletionModal';
 import type { useSavedItemsViewModel } from '../viewmodels/useSavedItemsViewModel';
 import { SaveBuildConfirmationModal } from './components/SaveBuildConfirmationModal';
+import { BuilderWattageCard } from './components/BuilderWattageCard';
 import { formatPeso } from '../lib/formatters';
 
 interface BuilderViewProps {
@@ -499,6 +500,13 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
   };
 
   const filledSlots = CATEGORIES.filter((c) => slots[c].chosen);
+  const selectedPartsForWattage = useMemo(
+    () =>
+      Object.fromEntries(
+        CATEGORIES.map((c) => [c, slots[c].chosen])
+      ) as Record<Category, Product | null>,
+    [slots]
+  );
   const totalPrice = filledSlots.reduce((sum, c) => sum + (slots[c].chosen?.price ?? 0), 0);
   const overBudget = totalPrice > budget;
 
@@ -849,6 +857,11 @@ export const BuilderView: React.FC<BuilderViewProps> = ({ builderVM, authVM, nav
             </button>
             <button className="btn-clear" onClick={handleClear}>Clear Selection</button>
           </aside>
+
+          <BuilderWattageCard
+            selectedParts={selectedPartsForWattage}
+            portsByPart={portsByPart}
+          />
         </div>
 
         <main className="builder-results">
