@@ -3,6 +3,7 @@ import bgImage from '../assets/main bg.png';
 import { supabase } from '../lib/supabaseClient';
 import { estimatePerformanceScore, getPerformanceTier, PERFORMANCE_TIERS } from '../shared/performanceScore';
 import { fetchCatalog } from '../shared/catalog';
+import { calculateRecommendedPsuWattage, extractPsuCapacity } from '../shared/wattageCalculator';
 import {
   explainPerformance,
   explainWattage,
@@ -164,8 +165,8 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({ authVM, navigate
       }
       const inventory = (data ?? [])
         .map((product) => {
-          const wattage = Object.values(product.specs).join(' ').match(/(\d{3,4})\s*W(?:atts?)?/i);
-          return wattage ? { id: product.id, name: product.name, capacity: Number(wattage[1]) } : null;
+          const capacity = extractPsuCapacity(product);
+          return capacity !== null ? { id: product.id, name: product.name, capacity } : null;
         })
         .filter((product): product is PsuOption => product !== null)
         .sort((a, b) => a.capacity - b.capacity);
@@ -252,7 +253,7 @@ export const CalculatorView: React.FC<CalculatorViewProps> = ({ authVM, navigate
   };
 
   const totalWattage = Number(wattageInput.cpu || 0) + Number(wattageInput.gpu || 0) + Number(wattageInput.system || 0);
-  const calculatedTDP = Math.ceil((totalWattage * 1.2) / 50) * 50;
+  const calculatedTDP = calculateRecommendedPsuWattage(totalWattage);
   const hasCalculatedWattage = Object.values(wattageInput).some((value) => value !== '');
   const suitablePsuInventory = psuInventory.filter((product) => product.capacity >= calculatedTDP);
   const recommendedPsu = suitablePsuInventory[0] ?? null;
